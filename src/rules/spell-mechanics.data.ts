@@ -335,7 +335,6 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   contingency: { gm: 'Отложенное заклинание до 5-го круга срабатывает по условию; решает ведущий' },
   'continual-flame': { light: { bright: 20, dim: 20, on: 'OBJECT' } },
   'control-water': {
-    seen: 'POINT',
     // «Перенаправить поток» — вне перечня (Р10): течение сцена не моделирует.
     zone: {},
     variants: [
@@ -631,7 +630,6 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     variants: FORBIDDANCE_VARIANTS,
   },
   forcecage: {
-    seen: 'POINT',
     zone: { barrier: { crossing: 'BOTH' }, noTeleport: { save: 'charisma' } },
     variants: [
       { key: 'cage' },
@@ -1160,7 +1158,6 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   reincarnate: { outOfCombat: 'Сотворение 1 час — вне боя.' },
   'remove-curse': { gm: 'Снимает проклятия с существа или предмета' },
   'resilient-sphere': {
-    seen: 'TARGET',
     modifiers: { enclosed: true, speedMultiplier: 0.5 },
   },
   resistance: { modifiers: { saveDice: '1d4' }, consumedOnSave: true },

@@ -1072,7 +1072,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
       /** Спасбросок от урона по носителю («Подчинение личности»). */
       onDamage: z.boolean().optional(),
       /** Сработала зона заклинания: вошёл, начал или кончил в ней ход; таран сдвинутой зоны. */
-      trigger: z.enum(['ENTER', 'START', 'END', 'MOVE']).optional(),
+      trigger: z.enum(['ENTER', 'START', 'END', 'MOVE', 'CASTER_TURN_END']).optional(),
       /** Заклинатель, чья это сложность, — если не он сейчас ходит («Святилище»). */
       casterParticipantId: z.uuid().optional(),
       /** Ответы в окне (вдохновение, удача Тёмного) — уже внутри `total`. */

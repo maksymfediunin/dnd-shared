@@ -1219,9 +1219,10 @@ export function withSpellOverride<
     damageAtSlotLevel: unknown;
     damageAtLevel: unknown;
     healAtSlotLevel: unknown;
+    variant?: string | null;
   },
 >(spell: T): T {
-  const override = spell.code ? spellMechanic(spell.code)?.override : undefined;
+  const override = spell.code ? spellMechanicFor(spell.code, spell.variant)?.override : undefined;
   if (!override) return spell;
   const next = { ...spell } as T & {
     saveHalfOnSuccess?: boolean;

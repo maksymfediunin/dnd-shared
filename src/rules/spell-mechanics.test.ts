@@ -273,8 +273,9 @@ describe('пустые записи', () => {
   });
 
   it('волна 5: у тумана, «Тьмы» и облака — только зона, у трёх «видимых» — только seen', () => {
+    // Волна 5б: туман — `fog`, его снимает «Уничтожение воды».
     expect(SPELL_MECHANICS['fog-cloud']).toEqual({
-      zone: { obscure: 'HEAVY', dispersedBy: 'WIND' },
+      zone: { obscure: 'HEAVY', dispersedBy: 'WIND', fog: true },
     });
     expect(SPELL_MECHANICS.darkness).toEqual({
       zone: { obscure: 'HEAVY', magicalDarkness: true },

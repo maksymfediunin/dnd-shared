@@ -27,7 +27,8 @@ describe('зоны как объекты сцены', () => {
   it('«Паутина» не срабатывает при сотворении (разбор §3), туман рассеивается ветром', () => {
     expect(zoneProps('web').onCast).toBeUndefined();
     expect(zoneProps('web').on).toEqual(['ENTER', 'START']);
-    expect(zoneProps('fog-cloud')).toEqual({ obscure: 'HEAVY', dispersedBy: 'WIND' });
+    // Волна 5б: `fog` — туман по тексту, его снимает «Уничтожение воды».
+    expect(zoneProps('fog-cloud')).toEqual({ obscure: 'HEAVY', dispersedBy: 'WIND', fog: true });
     expect(zoneProps('fireball')).toEqual({});
   });
 
