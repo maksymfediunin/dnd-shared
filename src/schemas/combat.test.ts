@@ -488,6 +488,18 @@ describe('castInputSchema', () => {
     expect(res.success).toBe(false);
   });
 
+  // Повтор держащегося заклинания (волна 8б): взрыв бусины прицела не требует.
+  it('повтор без прицела — можно, сотворение — нет', () => {
+    expect(
+      castInputSchema.safeParse({ spellCode: 'delayed-blast-fireball', followUpKind: 'DETONATE' })
+        .success,
+    ).toBe(true);
+    expect(
+      castInputSchema.safeParse({ spellCode: 'delayed-blast-fireball', followUpKind: 'BOOM' })
+        .success,
+    ).toBe(false);
+  });
+
   it('отвергает сотворение в никуда', () => {
     expect(castInputSchema.safeParse({ spellCode: 'fireball', slotLevel: 3 }).success).toBe(false);
   });

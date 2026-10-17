@@ -520,6 +520,9 @@ export const FEATURE_MECHANICS: Readonly<Record<string, MechanicRecord>> = {
   },
   'monk-evasion': EVASION,
   'rogue-evasion': EVASION,
+  // Болезнь в движке — эффект с меткой `disease` («Зараза», «Вред»); болезни
+  // укусов монстров — их наездники волны 7.
+  'divine-health': { facets: [{ kind: 'defense', disease: true }] },
   'purity-of-body': {
     facets: [
       { kind: 'defense', immunity: ['poison'], conditionImmunity: ['poisoned'], disease: true },

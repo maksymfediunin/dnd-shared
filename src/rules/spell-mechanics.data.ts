@@ -8,7 +8,8 @@ import type { SpellMechanic } from './spell-mechanics.js';
  */
 export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'acid-arrow': {
-    gm: 'Дополнительно 2d4 урона кислотой в конце следующего хода цели; при промахе половина начального урона и без последующего',
+    override: { missHalf: true },
+    delayedDamage: { at: 'TARGET_TURN_END', dice: '2d4', perSlot: '1d4', onlyOnHit: true },
   },
   'acid-splash': { targets: { base: 2 }, targetSpread: { withinFeet: 5, from: 'EACH_OTHER' } },
   aid: { targets: { base: 3 }, hitPointBonus: { flat: 5, perSlot: 5 }, override: { heal: false } },
@@ -64,7 +65,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'arcane-sword': {
     seen: 'POINT',
-    gm: 'Меч парит; бонусным действием каждый ход перемещать на 20 фт и повторять атаку заклинанием',
+    zone: { token: {} },
+    followUps: [{ kind: 'TOKEN_ATTACK', economy: 'BONUS_ACTION', moveFeet: 20 }],
   },
   'arcanists-magic-aura': { outOfCombat: 'Обманывает предсказания и обнаружение — разведка.' },
   'astral-projection': {
@@ -92,7 +94,9 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     // «Any number of creatures» — потолок входа.
     targets: { base: 20 },
   },
+  // Метка проклятия — её снимает «Снятие проклятия» (8б); следствия — 8в.
   'bestow-curse': {
+    effectTags: ['curse'],
     gm: 'Варианты «действие» (спасбросок Мдр или потеря хода) и «некротический урон» (+1к8 от заклинателя) — ведущий',
     variants: [
       { key: 'str', modifiers: { saveDisadvantage: ['strength'] } },
@@ -155,8 +159,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'burning-hands': {},
   'call-lightning': {
     seen: 'POINT',
-    gm: 'Каждый ход действием повтор удара в ту же или другую точку; +1d10 урона в грозу',
     override: { saveAbility: 'dexterity', saveHalfOnSuccess: true },
+    followUps: [{ kind: 'RECAST_AREA', economy: 'ACTION' }],
   },
   'calm-emotions': {
     gm: 'Подавляет очарование/испуг у гуманоидов либо делает безразличными к выбранным существам (спасбросок Харизмы, можно провалить намеренно)',
@@ -253,8 +257,27 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       'Сотворение 1 минута, пять вопросов сущности; самоспасбросок и безумие до долгого отдыха — вне сцены.',
     override: { saveAbility: null },
   },
+  // Болезнь действует с попадания; три провала лишь закрепляют её (SRD 5.1).
   contagion: {
-    gm: 'Болезнь на выбор (слепота, лихорадка, гниль, огонь разума, припадок, слизистая гибель); в конце каждого хода цели спасбросок Телосложения, три провала — болезнь на срок, три успеха — исцеление',
+    // Спасбросок — не при сотворении, а счётом в конце ходов цели.
+    override: { saveAbility: null },
+    saveTrack: { ability: 'constitution', successes: 3, failures: 3, onFailures: 'LOCK' },
+    effectTags: ['disease'],
+    variants: [
+      { key: 'blinding', conditions: ['blinded'], modifiers: { saveDisadvantage: ['wisdom'] } },
+      {
+        key: 'filth',
+        modifiers: { saveDisadvantage: ['strength'], attackDisadvantageAbilities: ['strength'] },
+      },
+      { key: 'fleshRot', modifiers: { vulnerableAll: true } },
+      // Смятение «огня разума» (`turnPolicy confusion`) — волна 8в.
+      { key: 'mindfire', modifiers: { saveDisadvantage: ['intelligence'] } },
+      {
+        key: 'seizure',
+        modifiers: { saveDisadvantage: ['dexterity'], attackDisadvantageAbilities: ['dexterity'] },
+      },
+      { key: 'slimyDoom', modifiers: { saveDisadvantage: ['constitution'] } },
+    ],
   },
   contingency: { gm: 'Отложенное заклинание до 5-го круга срабатывает по условию; решает ведущий' },
   'continual-flame': { light: { bright: 20, dim: 20, on: 'OBJECT' } },
@@ -288,10 +311,17 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     zone: { dispelDarkness: { upToLevel: 3 } },
   },
   'death-ward': {
-    gm: 'Первое падение до 0 хитов вместо этого оставляет 1 хит, и заклинание кончается',
+    trigger: [
+      { on: 'WOULD_DROP_TO_0', does: 'SET_HP_1', consume: true },
+      { on: 'INSTANT_KILL', does: 'NEGATE', consume: true },
+    ],
   },
+  // Бусина взрывается, когда заклинание кончится; коснуться её и метнуть —
+  // ponytail: в бою этого никто не делает, а ввод был бы свой.
   'delayed-blast-fireball': {
-    gm: 'Урон при окончании заклинания, а не при сотворении: база 12d6 (+1d6 за каждый конец хода заклинателя без взрыва); бусину можно коснуться/бросить на 40 фт',
+    zone: { token: {} },
+    delayedDamage: { at: 'SPELL_END', dice: '12d6', perSlot: '1d6', growsAtCasterTurnEnd: '1d6' },
+    followUps: [{ kind: 'DETONATE', economy: 'FREE' }],
   },
   demiplane: { seen: 'POINT', point: true, gm: 'Дверь в карманное измерение — ведущий' },
   'detect-evil-and-good': { outOfCombat: 'Обнаружение — разведка.' },
@@ -307,10 +337,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     override: { damage: false },
   },
   'disguise-self': { outOfCombat: 'Иллюзия внешности — общение и проникновение.' },
+  // Предметы и творения силы — Р3 и волна 5б (стен силы ещё нет).
   disintegrate: {
     seen: 'TARGET',
-    gm: 'При доведении до 0 хитов цель обращается в прах; предметы и творения силы уничтожаются автоматически',
     override: { area: null },
+    onKill: 'DUST',
   },
   'dispel-evil-and-good': {
     modifiers: {
@@ -431,8 +462,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'faithful-hound': {
     seen: 'POINT',
     point: true,
-    gm: 'Пёс невидим и неуязвим, лает на приближение, в начале хода заклинателя кусает врага рядом: 4d8 колющего',
-    override: { attackType: null, damage: false },
+    zone: { token: { autoAttack: 'CASTER_TURN_START', invisible: true } },
   },
   'false-life': {
     temporaryHitPoints: { dice: '1d4', flat: 4, perSlot: 5 },
@@ -449,9 +479,12 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     targets: { base: 5 },
     reaction: true,
   },
+  // Повтор спасброска раз в 30 дней — вне боя.
   feeblemind: {
     seen: 'TARGET',
-    gm: 'Провал Инт-спасброска: Инт и Хар становятся 1, не может колдовать и говорить; повтор спасброска раз в 30 дней',
+    damageIgnoresSave: true,
+    modifiers: { abilityScores: { intelligence: 1, charisma: 1 }, cannotCast: true },
+    effectTags: ['feeblemind'],
   },
   'find-familiar': { point: true, gm: 'Призывает фамильяра — ведущий добавляет его вручную' },
   'find-steed': { point: true, gm: 'Призывает скакуна — ведущий добавляет его вручную' },
@@ -464,24 +497,32 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'fire-bolt': {},
   'fire-shield': {
     modifiers: { resistances: ['cold'] },
-    gm: 'Атакующий вблизи получает 2к8 огня (тёплый щит) или холода (холодный) — ведущий',
     override: { damage: false, area: null },
+    light: { bright: 10, dim: 10, on: 'BEARER' },
     variants: [
-      { key: 'warm', modifiers: { resistances: ['cold'] } },
-      { key: 'chill', modifiers: { resistances: ['fire'] } },
+      {
+        key: 'warm',
+        modifiers: { resistances: ['cold'] },
+        trigger: [{ on: 'HIT_BY_MELEE', withinFeet: 5, does: { damage: '2d8', type: 'fire' } }],
+      },
+      {
+        key: 'chill',
+        modifiers: { resistances: ['fire'] },
+        trigger: [{ on: 'HIT_BY_MELEE', withinFeet: 5, does: { damage: '2d8', type: 'cold' } }],
+      },
     ],
   },
   'fire-storm': {
     gm: 'Область — до десяти 10-футовых кубов по выбору заклинателя; поджигает предметы',
   },
   'flame-blade': {
-    gm: 'Клинок светит ярко на 10 фт и тускло ещё на 10; отпущенный клинок вызывают снова бонусным действием',
     selfOnly: true,
     bearer: 'CASTER',
-    // Атака — не при сотворении, а действием потом (`followUp`); поля
+    // Атака — не при сотворении, а действием потом (`followUps`); поля
     // атаки нужны ей: ближняя атака заклинанием и кости по кругу ячейки.
     override: { attackType: 'MELEE' },
-    followUp: { economy: 'ACTION', kind: 'REPEAT_ATTACK', attack: 'MELEE_SPELL' },
+    light: { bright: 10, dim: 10, on: 'BEARER' },
+    followUps: [{ kind: 'REPEAT_ATTACK', economy: 'ACTION' }],
   },
   'flame-strike': { override: { damageTypes: ['fire', 'radiant'] } },
   'flaming-sphere': {
@@ -496,7 +537,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'flesh-to-stone': {
     seen: 'TARGET',
     conditions: ['restrained'],
-    gm: 'В конце каждого хода цели спасбросок Телосложения: три успеха снимают, три провала — окаменение (petrified) на срок; счёт ведёт ведущий',
+    targetFilter: { flesh: true },
+    saveTrack: {
+      ability: 'constitution',
+      successes: 3,
+      failures: 3,
+      onFailures: { conditions: ['petrified'] },
+    },
   },
   'floating-disk': { seen: 'POINT', outOfCombat: 'Диск для груза — быт.', point: true },
   fly: {
@@ -530,8 +577,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'freedom-of-movement': {
     gm: 'Не замедляется сложной местностью и магией; освобождается за 5 фт движения — решает ведущий',
   },
+  // Шар можно не бросать сразу: держащий метает его на 40 футов, а через
+  // минуту он взрывается в руке. Лёд на воде — Р3 (местность не меняется).
   'freezing-sphere': {
-    gm: 'Замораживает воду на 6 дюймов; можно оставить шар и метнуть позже; взрыв через 1 минуту',
+    variants: [
+      { key: 'throw' },
+      { key: 'hold', delayedDamage: { at: 'SPELL_END', dice: '10d6', perSlot: '1d6' } },
+    ],
+    followUps: [{ kind: 'THROW', economy: 'ACTION', who: 'BEARER', rangeFeet: 40 }],
   },
   'gaseous-form': {
     modifiers: { saveAdvantage: ['strength', 'dexterity', 'constitution'] },
@@ -572,9 +625,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
   },
   'greater-invisibility': { conditions: ['invisible'] },
+  // Снижение характеристики — «Слабоумие» (метка `feeblemind`).
   'greater-restoration': {
-    removes: { choose: 1, conditions: ['charmed', 'petrified', 'exhaustion'] },
-    gm: 'Вместо состояния может снять проклятие, снижение характеристики или максимума хитов — ведущий',
+    removes: {
+      choose: 1,
+      conditions: ['charmed', 'petrified', 'exhaustion'],
+      tags: ['curse', 'feeblemind'],
+      options: ['maxHpReduction'],
+    },
   },
   'guardian-of-faith': {
     seen: 'POINT',
@@ -611,27 +669,36 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   harm: {
     seen: 'TARGET',
-    gm: 'Урон не опускает хиты цели ниже 1; при провале максимум хитов снижается на 1 час на величину урона',
+    damageFloor: 1,
+    maxHpReduction: { onFailOnly: true },
+    effectTags: ['disease'],
   },
   haste: {
     seen: 'TARGET',
     modifiers: { acBonus: 2, speedMultiplier: 2, saveAdvantage: ['dexterity'] },
     gm: 'Дополнительное действие (атака одним оружием, Dash, Disengage, Hide, Use an Object); по окончании цель теряет ход',
   },
+  // «Слабоумие» кончается и «Исцелением» (его текст).
   heal: {
     seen: 'TARGET',
     removesConditions: ['blinded', 'deafened'],
-    gm: 'Лечит 70 хитов (+10 за круг выше 6-го); также снимает болезни; не действует на конструктов и нежить',
+    removes: { tags: ['disease', 'feeblemind'] },
+    targetFilter: { excludeTypes: ['construct', 'undead'] },
   },
   'heat-metal': {
     seen: 'TARGET',
-    gm: '2d8 огнём существу в контакте с предметом при сотворении и затем бонусным действием каждый ход; держащий/носящий делает спасбросок Телосложения, иначе бросает предмет, а если не бросил — помеха на атаки и проверки',
+    // Урон без броска; спасбросок — после урона, за удержание предмета.
     override: { saveAbility: null },
+    targetFilter: { metalGear: true },
+    followUps: [{ kind: 'REPEAT_DAMAGE', economy: 'BONUS_ACTION', laterTurns: true }],
+    gearSave: {
+      ability: 'constitution',
+      modifiers: { ownAttacks: 'DISADVANTAGE' },
+      until: { who: 'CASTER', at: 'START' },
+    },
   },
-  'hellish-rebuke': {
-    gm: 'Реакция на получение урона от существа; цель — нанёсшее урон существо',
-    reaction: true,
-  },
+  // Окно `damagedBy`: цель — нанёсший урон (план w8, §5.2).
+  'hellish-rebuke': { reaction: true },
   'heroes-feast': {
     point: true,
     gm: 'Пир на час; до двенадцати существ получают иммунитет к яду и испугу, преимущество на спасброски Мудрости и +2d10 к максимуму хитов на 24 часа',
@@ -678,9 +745,17 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       ],
       incoming: 'DISADVANTAGE',
     },
-    gm: 'Цели — существа по выбору заклинателя в 30 фт; когда исчадие или нежить попадает ближней атакой — Тел-спасбросок или ослепление до конца заклинания',
-    override: { area: null },
+    // Цели — по выбору заклинателя в 30 футах, не область.
+    override: { area: null, range: '30 feet' },
     targets: { base: 12 },
+    light: { bright: 0, dim: 5, on: 'BEARER' },
+    trigger: [
+      {
+        on: 'HIT_BY_MELEE',
+        attackerTypes: ['fiend', 'undead'],
+        does: { save: 'constitution', conditions: ['blinded'] },
+      },
+    ],
   },
   'hypnotic-pattern': {
     conditions: ['charmed', 'incapacitated'],
@@ -731,8 +806,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   knock: { outOfCombat: 'Открывает замок — двери вне механики.', point: true },
   'legend-lore': { outOfCombat: 'Знание преданий — вне боя.' },
   'lesser-restoration': {
-    removes: { choose: 1, conditions: ['blinded', 'deafened', 'paralyzed', 'poisoned'] },
-    gm: 'Вместо состояния может снять болезнь — ведущий',
+    removes: {
+      choose: 1,
+      conditions: ['blinded', 'deafened', 'paralyzed', 'poisoned'],
+      tags: ['disease'],
+    },
   },
   levitate: {
     seen: 'TARGET',
@@ -791,7 +869,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     removesConditions: ['blinded', 'deafened'],
     healPool: { total: 700, distribute: 'CASTER' },
     targetFilter: { excludeTypes: ['undead', 'construct'] },
-    gm: 'Излечивает болезни',
+    removes: { tags: ['disease'] },
     targets: { base: 12 },
   },
   'mass-healing-word': {
@@ -919,9 +997,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     gm: 'Стена из семи слоёв: ослепление Тел-спасброском при приближении, каждый слой при прохождении — Лов-спасбросок (огонь/кислота/электричество/яд/холод 10d6, опутывание, ослепление и перенос) — ведущий',
   },
   'private-sanctum': { outOfCombat: 'Охрана помещения на сутки — разведка и защита.' },
+  // Пламя в руке светит, пока его не бросят: бросок — атака, и заклинание
+  // кончается. Бросить можно и сразу, сотворением по цели.
   'produce-flame': {
-    gm: 'Пламя в руке 10 минут как источник света; бросок пламени завершает заклинание',
     override: { range: '30 feet' },
+    bearer: 'CASTER',
+    light: { bright: 10, dim: 10, on: 'BEARER' },
+    followUps: [{ kind: 'HURL', economy: 'ACTION', endsSpell: true }],
   },
   'programmed-illusion': {
     outOfCombat:
@@ -949,9 +1031,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
   },
   'protection-from-poison': {
-    removesConditions: ['poisoned'],
-    modifiers: { resistances: ['poison'] },
-    gm: 'Нейтрализует один яд; на 1 час преимущество на спасброски от отравления',
+    removes: { choose: 1, conditions: ['poisoned'], tags: ['poison'] },
+    modifiers: { resistances: ['poison'], saveAdvantageVs: ['poisoned'] },
   },
   'purify-food-and-drink': { outOfCombat: 'Очищение еды — быт.', point: true },
   'raise-dead': { outOfCombat: 'Сотворение 1 час — вне боя.' },
@@ -960,11 +1041,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     modifiers: { weaponDamageMultiplier: { ability: 'strength', factor: 0.5 } },
   },
   'ray-of-frost': { modifiers: { speedBonusFeet: -10 }, until: { who: 'CASTER', at: 'START' } },
-  regenerate: {
-    gm: 'Лечение 4d8+15 сразу, затем +1 хит в начале каждого хода цели; отращивает конечности через 2 минуты',
-  },
+  // Конечности отрастают за 2 минуты — вне боя.
+  regenerate: { healEachTurn: { flat: 1 } },
   reincarnate: { outOfCombat: 'Сотворение 1 час — вне боя.' },
-  'remove-curse': { gm: 'Снимает проклятия с существа или предмета' },
+  // Проклятые предметы — Р3.
+  'remove-curse': { removes: { tags: ['curse'] } },
   'resilient-sphere': {
     gm: 'Сфера силы заключает цель; ничто не проходит сквозь неё, цель катит её на полскорости; ведущий отслеживает вручную',
   },
@@ -992,8 +1073,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   shatter: { saveByType: { disadvantage: 'INORGANIC' } },
   shield: {
     selfOnly: true,
-    modifiers: { acBonus: 5 },
-    gm: 'Не получает урона от magic missile',
+    modifiers: { acBonus: 5, immuneSpells: ['magic-missile'] },
     reaction: true,
     until: { who: 'CASTER', at: 'START' },
   },
@@ -1072,7 +1152,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
   },
   'spiritual-weapon': {
-    gm: 'Оружие держится 1 минуту; бонусным действием двигается на 20 фт и повторяет атаку заклинанием 1d8 + мод. силой',
+    zone: { token: {} },
+    followUps: [{ kind: 'TOKEN_ATTACK', economy: 'BONUS_ACTION', moveFeet: 20 }],
   },
   'stone-shape': {
     outOfCombat:
@@ -1093,8 +1174,10 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   sunbeam: {
     conditions: ['blinded'],
-    gm: 'Новую линию можно создавать действием каждый ход; свет солнечный, 30 фт ярко; нежить и слизи с помехой на спасбросок',
     until: { who: 'CASTER', at: 'START' },
+    saveByType: { disadvantage: ['undead', 'ooze'] },
+    light: { bright: 30, dim: 30, on: 'BEARER' },
+    followUps: [{ kind: 'RECAST_AREA', economy: 'ACTION' }],
   },
   sunburst: {
     conditions: ['blinded'],
@@ -1149,9 +1232,9 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     point: true,
   },
   'vampiric-touch': {
-    gm: 'Повторная атака действием в следующие ходы — ведущий',
     override: { range: 'Touch' },
     lifesteal: 0.5,
+    followUps: [{ kind: 'REPEAT_ATTACK', economy: 'ACTION' }],
   },
   'vicious-mockery': {
     seen: 'TARGET',
@@ -1200,7 +1283,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       ],
       saveBonus: 1,
     },
-    gm: '+1 к спасброскам; пока цель в 60 фт, заклинатель получает столько же урона, сколько получила цель; рвётся при 0 хитов заклинателя или разрыве дистанции',
+    trigger: [{ on: 'BEARER_DAMAGED', does: 'CASTER_TAKES_SAME', whileWithinFeetOfCaster: 60 }],
   },
   'water-breathing': {
     seen: 'TARGET',

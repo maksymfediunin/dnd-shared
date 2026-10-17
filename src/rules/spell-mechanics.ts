@@ -103,6 +103,130 @@ export interface SpellModifiers {
   healMaximized?: true;
   /** Спасброски от смерти — с преимуществом («Маяк надежды»). */
   deathSaveAdvantage?: true;
+  // Волна 8б (план w8, §3.1).
+  /** Преимущество спасбросков против этих состояний («Защита от яда» — отравление). */
+  saveAdvantageVs?: ConditionCode[];
+  /** Характеристики носителя — ровно эти числа («Слабоумие»: Инт и Хар — 1). */
+  abilityScores?: Partial<Record<AbilityCode, number>>;
+  /** Носитель не колдует («Слабоумие»). */
+  cannotCast?: true;
+  /** Не получает урона от этих заклинаний («Щит» — «Волшебная стрела»). */
+  immuneSpells?: string[];
+  /** Уязвим ко всему урону («Зараза», гниль плоти). */
+  vulnerableAll?: true;
+  /** Помеха атакам, идущим от этих характеристик («Зараза»: припадок — Ловкость). */
+  attackDisadvantageAbilities?: AbilityCode[];
+}
+
+/**
+ * Метка эффекта (р. 18 плана w8): по ней снимают — «Снятие проклятия» все
+ * проклятия, «Исцеление» болезни, «Малое восстановление» одну болезнь.
+ * Статика записи, а не данные эффекта: старые эффекты получают метку без
+ * миграции.
+ */
+export type EffectTag = 'curse' | 'disease' | 'poison' | 'charm' | 'feeblemind';
+
+/** Виды повтора, пока заклинание держится (р. 2 плана w8; 8в добавит свои). */
+export const FOLLOW_UP_KINDS = [
+  /** Атака заклинанием снова («Огненный клинок», «Вампирское прикосновение»). */
+  'REPEAT_ATTACK',
+  /** Бросок пламени — атака, и заклинание кончается («Сотворение пламени»). */
+  'HURL',
+  /** Новая область от новой точки («Призыв молнии», «Солнечный луч»). */
+  'RECAST_AREA',
+  /** Тот же урон той же цели снова («Раскалённый металл»). */
+  'REPEAT_DAMAGE',
+  /** Фишка заклинания сдвигается и бьёт («Духовное оружие», «Магический меч»). */
+  'TOKEN_ATTACK',
+  /** Заклинание кончается, отложенный урон приходит («Отсроченный огненный шар»). */
+  'DETONATE',
+  /** Шар брошен в точку и взрывается там («Ледяная сфера»). */
+  'THROW',
+] as const;
+export type FollowUpKind = (typeof FOLLOW_UP_KINDS)[number];
+
+export interface FollowUp {
+  kind: FollowUpKind;
+  /** `FREE` — без действия: кончить концентрацию можно когда угодно (PHB). */
+  economy: 'ACTION' | 'BONUS_ACTION' | 'FREE';
+  /** Кто повторяет: заклинатель (по умолчанию) или держащий («Ледяная сфера»). */
+  who?: 'CASTER' | 'BEARER';
+  /** Повтор кончает заклинание («Сотворение пламени» брошено). */
+  endsSpell?: true;
+  /** Фишка заклинания сдвигается перед атакой — не дальше стольких футов. */
+  moveFeet?: number;
+  /** Дальность повтора, если не дистанция заклинания (шар бросают на 40 футов). */
+  rangeFeet?: number;
+  /** Только в следующие ходы, не в ход сотворения («Раскалённый металл»). */
+  laterTurns?: true;
+}
+
+/**
+ * Урон потом (р. 17 плана w8): в конце следующего хода цели («Кислотная
+ * стрела») или когда заклинание кончится («Отсроченный огненный шар»,
+ * удержанная «Ледяная сфера»). Кости — за круг ячейки выше; у бусины ещё и
+ * за каждый конец хода заклинателя без взрыва.
+ */
+export interface DelayedDamage {
+  at: 'TARGET_TURN_END' | 'SPELL_END';
+  dice: string;
+  perSlot?: string;
+  /** Вид урона, если не тот, что у заклинания. */
+  type?: string;
+  /** Только при попадании атакой («Кислотная стрела»: промах — без отложенного). */
+  onlyOnHit?: true;
+  /** Растёт на столько в конце каждого хода заклинателя. */
+  growsAtCasterTurnEnd?: string;
+}
+
+/**
+ * Счёт спасбросков в конце хода цели («Превращение плоти в камень»,
+ * «Зараза»): столько успехов — заклинание кончается, столько провалов —
+ * состояния ложатся (`conditions`) или счёт замирает (`LOCK`).
+ */
+export interface SaveTrack {
+  ability: AbilityCode;
+  successes: number;
+  failures: number;
+  onFailures: 'LOCK' | { conditions: ConditionCode[] };
+}
+
+/**
+ * Срабатывание заклинания на носителе (план w8, §3.1): урон носителю
+ * («Связывающий оберег»), попадание вблизи («Огненный щит», «Священная
+ * аура»), падение до нуля и мгновенная смерть («Оберег от смерти»).
+ */
+export type SpellTrigger =
+  | {
+      on: 'BEARER_DAMAGED';
+      does: 'CASTER_TAKES_SAME';
+      /** Только пока носитель не дальше стольких футов от заклинателя. */
+      whileWithinFeetOfCaster: number;
+    }
+  | {
+      on: 'HIT_BY_MELEE';
+      /** Только атакующий не дальше стольких футов («Огненный щит» — 5). */
+      withinFeet?: number;
+      /** Только от атакующих этих типов («Священная аура» — исчадия и нежить). */
+      attackerTypes?: string[];
+      does: { damage: string; type: string } | { save: AbilityCode; conditions: ConditionCode[] };
+    }
+  | { on: 'WOULD_DROP_TO_0'; does: 'SET_HP_1'; consume: true }
+  | { on: 'INSTANT_KILL'; does: 'NEGATE'; consume: true };
+
+/** Что из прочего, кроме состояний и меток, снимается на выбор («Высшее восстановление»). */
+export type RemoveOption = 'exhaustion' | 'maxHpReduction';
+
+/**
+ * Снятие (р. 18 плана w8): `choose: 1` — одно на выбор заклинателя
+ * (`CastInput.removeOption`): состояние, `tag:<метка>` или прочее; без
+ * `choose` — все эффекты с этими метками разом («Снятие проклятия»).
+ */
+export interface SpellRemoves {
+  choose?: 1;
+  conditions?: ConditionCode[];
+  tags?: EffectTag[];
+  options?: RemoveOption[];
 }
 
 /**
@@ -165,6 +289,8 @@ export interface SpellFieldOverride {
   /** Кости урона по кругу ячейки, которых SRD не несёт («Духовные стражи» — 3к8). */
   damageAtSlotLevel?: Record<string, string>;
   damageType?: string;
+  /** Промах атаки — половина урона («Кислотная стрела»). */
+  missHalf?: true;
 }
 
 /** До начала или конца следующего хода заклинателя или цели. */
@@ -267,6 +393,13 @@ export interface ZoneProps {
   lasts?: 'CASTER_NEXT_TURN_END';
   /** Вид урона срабатывания, когда он не тот, что при появлении («Стена из шипов» — 5б). */
   damageType?: string;
+  /**
+   * Фишка заклинания (р. 3 плана w8) — одна точка, а не область: «Духовное
+   * оружие», «Магический меч», «Верный пёс», бусина «Отсроченного огненного
+   * шара». Бьёт существ в пяти футах от себя; пёс — сам, в начале хода
+   * заклинателя. Невидимую знают только заклинатель и его сторона.
+   */
+  token?: { autoAttack?: 'CASTER_TURN_START'; invisible?: true };
 }
 
 export interface SpellMechanic {
@@ -308,12 +441,12 @@ export interface SpellMechanic {
   /** Снимает все эти состояния разом («Массовое исцеление» — слепоту и глухоту). */
   removesConditions?: ConditionCode[];
   /**
-   * Снимает ОДНО из этих состояний — на выбор заклинателя
-   * (`CastInput.removeCondition`), по умолчанию первое наложенное.
-   * «Восстановления» снимали всё из списка разом. Истощение — на
-   * степень, а не целиком («Высшее восстановление»).
+   * Снимает одно на выбор заклинателя (`CastInput.removeOption`): состояние,
+   * эффект с меткой или прочее («Высшее восстановление» — снижение
+   * максимума хитов); без выбора — первое наложенное. Без `choose` — все
+   * эффекты с метками разом («Снятие проклятия»). Истощение — на степень.
    */
-  removes?: { choose: 1; conditions: ConditionCode[] };
+  removes?: SpellRemoves;
   /**
    * Лечение — общий запас на всех целей, а не каждой своё («Массовое
    * исцеление»: 700 хитов делятся). Делит заклинатель
@@ -337,6 +470,10 @@ export interface SpellMechanic {
     noArmor?: true;
     /** Не действует на иммунного к очарованию («Порабощение»). */
     canBeCharmed?: true;
+    /** Только на существо с металлом — доспехом или оружием («Раскалённый металл») — 422 до ячейки. */
+    metalGear?: true;
+    /** Не действует на существо из неорганики («Превращение плоти в камень», Р8). */
+    flesh?: true;
   };
   /** Цели не дальше друг от друга, от первой или от точки (р. 5 плана w8). */
   targetSpread?: TargetSpread;
@@ -370,11 +507,36 @@ export interface SpellMechanic {
    */
   outOfCombat?: string;
   /**
-   * Действие, доступное, пока держится заклинание: «Огненный клинок»
-   * сотворяется бонусом без атаки, а бьют им отдельным действием
-   * (`CastInput.followUp`) — без ячейки и не как сотворение.
+   * Действия, доступные, пока держится заклинание (р. 2 плана w8): «Огненный
+   * клинок» сотворяется бонусом без атаки, а бьют им отдельным действием
+   * (`CastInput.followUpKind`; `followUp: true` — первый повтор) — без ячейки,
+   * без концентрации и не как сотворение.
    */
-  followUp?: { economy: 'ACTION'; kind: 'REPEAT_ATTACK'; attack: 'MELEE_SPELL' };
+  followUps?: FollowUp[];
+  /** Урон потом (р. 17 плана w8). */
+  delayedDamage?: DelayedDamage;
+  /** Счёт спасбросков в конце хода цели. */
+  saveTrack?: SaveTrack;
+  /** Хиты в начале каждого хода носителя («Регенерация» — 1). */
+  healEachTurn?: { flat: number };
+  /** Срабатывания на носителе. */
+  trigger?: SpellTrigger[];
+  /** Метки эффекта — по ним снимают (р. 18 плана w8). */
+  effectTags?: EffectTag[];
+  /** Урон не опускает хиты цели ниже этого («Вред» — 1). */
+  damageFloor?: 1;
+  /** Провал спасброска снижает максимум хитов на нанесённый урон («Вред»). */
+  maxHpReduction?: { onFailOnly: true };
+  /** Доведённый до нуля — прах: мёртв сразу, без спасбросков от смерти («Распад»). */
+  onKill?: 'DUST';
+  /** Урон проходит целиком и при успехе спасброска («Слабоумие»). */
+  damageIgnoresSave?: true;
+  /**
+   * Держащий раскалённый металл после урона бросает спасбросок: провал с
+   * оружием в руке — уронил; иначе (доспех не сбросить, удержал) — помеха до
+   * срока («Раскалённый металл»). Помеха — своим эффектом `SPELL_RIDER`.
+   */
+  gearSave?: { ability: AbilityCode; modifiers: SpellModifiers; until: SpellUntil };
   /** Кончается, когда носитель атакует или колдует («Невидимость», «Святилище»). */
   endsWhenBearerAttacks?: boolean;
   /** Тратится на первой атаке носителя («Меткий удар»). */
@@ -469,6 +631,10 @@ export interface SpellVariant {
   endsOnDamage?: SpellMechanic['endsOnDamage'];
   /** «Сглаз»: от тошноты спасаются в конце хода, от сна и паники — нет. */
   repeatSave?: SpellMechanic['repeatSave'];
+  /** «Огненный щит»: тёплый жжёт огнём, холодный — холодом. */
+  trigger?: SpellMechanic['trigger'];
+  /** «Ледяная сфера»: удержанный шар взрывается потом. */
+  delayedDamage?: SpellMechanic['delayedDamage'];
 }
 
 export function spellMechanic(code: string): SpellMechanic | null {
@@ -492,6 +658,8 @@ export function spellMechanicFor(code: string, variant?: string | null): SpellMe
     temporaryHitPoints: _t,
     endsOnDamage: _e,
     repeatSave: _r,
+    trigger: _g,
+    delayedDamage: _d,
     ...rest
   } = base;
   return {
@@ -501,6 +669,8 @@ export function spellMechanicFor(code: string, variant?: string | null): SpellMe
     ...(chosen.temporaryHitPoints ? { temporaryHitPoints: chosen.temporaryHitPoints } : {}),
     ...(chosen.endsOnDamage !== undefined ? { endsOnDamage: chosen.endsOnDamage } : {}),
     ...(chosen.repeatSave !== undefined ? { repeatSave: chosen.repeatSave } : {}),
+    ...(chosen.trigger ? { trigger: chosen.trigger } : {}),
+    ...(chosen.delayedDamage ? { delayedDamage: chosen.delayedDamage } : {}),
   };
 }
 
@@ -545,11 +715,25 @@ export function hasSpellEffect(mechanic: SpellMechanic | null): boolean {
       mechanic.repeatSave !== undefined ||
       mechanic.temporaryHitPointsEachTurn !== undefined ||
       (mechanic.conditionImmunities?.length ?? 0) > 0 ||
-      (mechanic.variants?.length ?? 0) > 0 ||
+      // Вариант со следствием на цели («Защита от энергии»); вариант,
+      // меняющий только сотворение (шар «Ледяной сферы» в руке), — нет.
+      (mechanic.variants ?? []).some(
+        (v) =>
+          (v.conditions?.length ?? 0) > 0 ||
+          v.modifiers !== undefined ||
+          v.temporaryHitPoints !== undefined ||
+          v.endsOnDamage !== undefined ||
+          v.repeatSave !== undefined ||
+          (v.trigger?.length ?? 0) > 0,
+      ) ||
       // «Внушение»: ни состояния, ни поправок — но эффект на цели нужен,
-      // иначе снимать уроном нечего; «Огненный клинок» — то, чем бьют.
+      // иначе снимать уроном нечего.
       mechanic.endsOnDamage !== undefined ||
-      mechanic.followUp !== undefined ||
+      // Волна 8б: срабатывания, счёт спасбросков, хиты каждый ход, метки.
+      (mechanic.trigger?.length ?? 0) > 0 ||
+      mechanic.saveTrack !== undefined ||
+      mechanic.healEachTurn !== undefined ||
+      (mechanic.effectTags?.length ?? 0) > 0 ||
       // Свет на носителе и подсветка невидимого («Свет» на щите, «Огонь фей»).
       // Свет зоны («Пляшущие огоньки») живёт на клетках, а не на фишке.
       (mechanic.light !== undefined && mechanic.light.on !== 'ZONE') ||
@@ -593,6 +777,17 @@ export const SPELL_EFFECT_CODE = 'SPELL';
  */
 export const SPELL_RIDER_CODE = 'SPELL_RIDER';
 
+/**
+ * Заклинание держится у заклинателя (р. 2 плана w8): метка повтора, когда
+ * сам эффект лежит не на нём («Солнечный луч» слепит других, «Раскалённый
+ * металл» жжёт чужой доспех). Своим кодом: поправки заклинания на цели
+ * заклинателю не положены. Помнит круг ячейки и несёт свет в руке.
+ */
+export const SPELL_HELD_CODE = 'SPELL_HELD';
+
+/** Урон потом на цели («Кислотная стрела», р. 17 плана w8). */
+export const DELAYED_DAMAGE_CODE = 'DELAYED_DAMAGE';
+
 interface ActiveModifiers {
   spellCode: string;
   modifiers: SpellModifiers;
@@ -630,8 +825,11 @@ export function activeSpellModifiers(effects: readonly SpellEffectRow[]): Active
     } | null;
     const variant = typeof data?.variant === 'string' ? data.variant : null;
     const mechanic = spellMechanicFor(effect.spellCode, variant);
-    // Второе следствие по типу цели — со своими поправками.
-    const modifiers = rider ? mechanic?.vsTypes?.modifiers : mechanic?.modifiers;
+    // Второе следствие по типу цели — со своими поправками; у «Раскалённого
+    // металла» — помеха удержавшего.
+    const modifiers = rider
+      ? (mechanic?.vsTypes?.modifiers ?? mechanic?.gearSave?.modifiers)
+      : mechanic?.modifiers;
     if (!mechanic || !modifiers || isDormant(mechanic, effect.data)) return [];
     const computed: SpellModifiers = {};
     if (typeof data?.acMinimum === 'number') computed.acMinimum = data.acMinimum;
@@ -1028,17 +1226,30 @@ export function bearerLightOf(effect: SpellEffectRow): {
   light: LightSpec | null;
   reveals: boolean;
 } {
-  if (effect.code !== SPELL_EFFECT_CODE || !effect.spellCode)
+  if ((effect.code !== SPELL_EFFECT_CODE && effect.code !== SPELL_HELD_CODE) || !effect.spellCode)
     return { light: null, reveals: false };
   const variant = (effect.data as { variant?: unknown } | null)?.variant;
   const mechanic = spellMechanicFor(effect.spellCode, typeof variant === 'string' ? variant : null);
   if (!mechanic) return { light: null, reveals: false };
   const branded = (effect.data as { branded?: unknown } | null)?.branded === true;
   if (mechanic.consumedOnOwnAttack && !branded) return { light: null, reveals: false };
+  // Свет в руке заклинателя («Солнечный луч») несёт метка держания, а не
+  // ослеплённые лучом: иначе светились бы они.
+  if (heldOnCaster(mechanic) !== (effect.code === SPELL_HELD_CODE)) {
+    return { light: null, reveals: false };
+  }
   return {
     light: mechanic.light && mechanic.light.on !== 'ZONE' ? mechanic.light : null,
     reveals: mechanic.revealInvisible === true,
   };
+}
+
+/**
+ * Нужна ли заклинанию метка держания на заклинателе (`SPELL_HELD`): у него
+ * есть повторы, а сам эффект ложится не на заклинателя.
+ */
+export function heldOnCaster(mechanic: SpellMechanic | null): boolean {
+  return (mechanic?.followUps?.length ?? 0) > 0 && mechanic?.bearer !== 'CASTER';
 }
 
 /** Плоская прибавка к спасброскам от заклинаний. */
@@ -1159,9 +1370,42 @@ export function damageImmunitiesFrom(effects: readonly SpellEffectRow[]): string
 /** Есть ли на носителе поправка-признак (`healMaximized`, `cannotStand`…). */
 export function spellFlagOn(
   effects: readonly SpellEffectRow[],
-  flag: 'healMaximized' | 'deathSaveAdvantage' | 'cannotStand' | 'cannotBeSurprised',
+  flag: 'healMaximized' | 'deathSaveAdvantage' | 'cannotStand' | 'cannotBeSurprised' | 'cannotCast',
 ): boolean {
   return activeSpellModifiers(effects).some(({ modifiers }) => modifiers[flag] === true);
+}
+
+/** Преимущество спасброска против этих состояний («Защита от яда» — отравление). */
+export function saveAdvantageVsConditions(
+  effects: readonly SpellEffectRow[],
+  conditions: readonly ConditionCode[],
+): boolean {
+  return activeSpellModifiers(effects).some(({ modifiers }) =>
+    (modifiers.saveAdvantageVs ?? []).some((code) => conditions.includes(code)),
+  );
+}
+
+/** «Щит» против «Волшебной стрелы»: урона от этого заклинания носитель не получает. */
+export function immuneToSpell(effects: readonly SpellEffectRow[], spellCode: string): boolean {
+  return activeSpellModifiers(effects).some(({ modifiers }) =>
+    (modifiers.immuneSpells ?? []).includes(spellCode),
+  );
+}
+
+/** Помеха атакам носителя, идущим от этой характеристики («Зараза»). */
+export function attackDisadvantageFor(
+  effects: readonly SpellEffectRow[],
+  ability: AbilityCode | null | undefined,
+): boolean {
+  if (!ability) return false;
+  return activeSpellModifiers(effects).some(({ modifiers }) =>
+    (modifiers.attackDisadvantageAbilities ?? []).includes(ability),
+  );
+}
+
+/** Уязвим ко всему урону («Зараза», гниль плоти). */
+export function vulnerableToAll(effects: readonly SpellEffectRow[]): boolean {
+  return activeSpellModifiers(effects).some(({ modifiers }) => modifiers.vulnerableAll === true);
 }
 
 /** Множитель урона оружием Силой («Луч слабости» — ½); 1 — поправки нет. */

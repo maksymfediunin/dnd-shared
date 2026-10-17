@@ -448,6 +448,8 @@ export interface SpellGrantFacet {
   uses?: CharacterResourceCode;
   /** С какого уровня носителя (тифлинг: «Адское возмездие» с 3). */
   fromLevel?: number;
+  /** Характеристика заклинания, если не классовая (черта тифлинга — Харизма). */
+  ability?: AbilityCode;
 }
 
 /**
@@ -506,7 +508,7 @@ export type ReactionEffect =
   | { reduceDamage: { sides: number; plus: readonly Amount[] }; catchMissile?: true }
   | { setHp: 1 }
   | { attack: 'attacker' | 'mover' }
-  | { castSpell: 'shield' | 'feather-fall' }
+  | { castSpell: 'shield' | 'feather-fall' | 'hellish-rebuke' }
   /** Урон падения меньше на число («Медленное падение» — 5 × уровень монаха). */
   | { reduceFallDamage: Amount }
   /** Переброс малых костей урона своего заклинания (усиленное). */

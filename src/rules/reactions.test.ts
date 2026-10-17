@@ -262,3 +262,45 @@ describe('кто вправе ответить', () => {
     ).toEqual([]);
   });
 });
+
+describe('окна волны 8б', () => {
+  it('«Адское возмездие»: получивший урон отвечает нанёсшему в 60 футах; в 65 — нет', () => {
+    const warlock = member('w', 0, { reactionSpells: ['hellish-rebuke'] });
+    const near = member('orc', 12);
+    const far = member('far', 13);
+    expect(
+      abilitiesOf([warlock, near], { event: 'damagedBy', actorId: 'orc', subjectIds: ['w'] }),
+    ).toEqual(['w:HELLISH_REBUKE']);
+    expect(
+      abilitiesOf([warlock, far], { event: 'damagedBy', actorId: 'far', subjectIds: ['w'] }),
+    ).toEqual([]);
+    // Без заклинания (нет ячейки, не подготовлено) и без реакции — ответа нет.
+    expect(
+      abilitiesOf([{ ...warlock, reactionSpells: [] }, near], {
+        event: 'damagedBy',
+        actorId: 'orc',
+        subjectIds: ['w'],
+      }),
+    ).toEqual([]);
+    expect(
+      abilitiesOf([{ ...warlock, hasUsedReaction: true }, near], {
+        event: 'damagedBy',
+        actorId: 'orc',
+        subjectIds: ['w'],
+      }),
+    ).toEqual([]);
+  });
+
+  it('«Щит» нацеленного «Волшебной стрелой» — только у цели', () => {
+    const mage = member('m', 0, { reactionSpells: ['shield'] });
+    const other = member('o', 1, { reactionSpells: ['shield'] });
+    const caster = member('c', 10);
+    expect(
+      abilitiesOf([mage, other, caster], {
+        event: 'spellTargeted',
+        actorId: 'c',
+        subjectIds: ['m'],
+      }),
+    ).toEqual(['m:SHIELD']);
+  });
+});
