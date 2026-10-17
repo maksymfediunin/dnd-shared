@@ -72,3 +72,14 @@ describe('метки эффектов', () => {
     ).toEqual({ conditions: [{ code: 'exhaustion', toLevel: 2 }], effectIds: [] });
   });
 });
+
+describe('сторож меток (план w8, §8)', () => {
+  it('снимаемые метки стоят хотя бы у одной записи; яд — у наездников монстров волны 7', async () => {
+    const { SPELL_MECHANICS } = await import('./spell-mechanics.data.js');
+    const records = Object.values(SPELL_MECHANICS);
+    const removable = new Set(records.flatMap((record) => record.removes?.tags ?? []));
+    const carried = new Set(records.flatMap((record) => record.effectTags ?? []));
+    const orphan = [...removable].filter((tag) => !carried.has(tag) && tag !== 'poison');
+    expect(orphan).toEqual([]);
+  });
+});
