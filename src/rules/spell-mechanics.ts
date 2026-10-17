@@ -77,6 +77,11 @@ export interface SpellModifiers {
   incomingNeedsSight?: true;
   /** Висит в воздухе: по горизонтали не ходит, вверх и вниз — до 20 футов за ход («Левитация»). */
   levitating?: true;
+  /**
+   * Заключён в сферу силы («Упругая сфера», волна 5б): ничто не проходит
+   * ни внутрь, ни наружу — атаки и заклинания туда и оттуда, урон.
+   */
+  enclosed?: true;
   // Волна 8а (план w8, §3.1): проверки, иммунитеты, урон Силой, лечение.
   /** Преимущество к проверкам этих характеристик носителя; `ALL` — всех («Предвидение»). */
   checkAdvantage?: (AbilityCode | 'ALL')[];
@@ -230,9 +235,19 @@ export interface ZoneProps {
   /** Опутанный этой зоной в начале хода получает урон без броска («Чёрные щупальца»). */
   restrainedTakeDamage?: boolean;
   /** Вырваться — проверка характеристики действием против СЛ заклинания. */
-  escape?: { checks: readonly AbilityCode[]; economy?: 'ACTION' };
-  /** Концентрирующийся внутри бросает спасбросок концентрации («Ледяная буря»). */
-  concentrationSave?: { ability: AbilityCode; on: readonly ZoneTrigger[] };
+  escape?: {
+    checks: readonly AbilityCode[];
+    economy?: 'ACTION';
+    /** Проверка навыка, а не характеристики («Управление водой» — Атлетика). */
+    skill?: 'athletics';
+    /** С помехой (пойманный водоворотом). */
+    disadvantage?: true;
+  };
+  /**
+   * Концентрирующийся внутри бросает спасбросок концентрации («Ледяная
+   * буря»); `dc` — своя сложность («Буря возмездия»: помеха — СЛ 10).
+   */
+  concentrationSave?: { ability: AbilityCode; dc?: number; on: readonly ZoneTrigger[] };
   /** Двигается: действием, бонусом или сама в начале хода заклинателя. */
   move?: {
     economy: 'ACTION' | 'BONUS_ACTION' | 'CASTER_TURN_START';
@@ -244,6 +259,10 @@ export interface ZoneProps {
     rotate?: true;
     /** Отдельные точки, а не одна область («Пляшущие огоньки»). */
     points?: number;
+    /** Дальность сдвига — столько скоростей держателя (двойник «Обманки» — две). */
+    speedTimes?: number;
+    /** Сдвиг в любую клетку в пределах дистанции заклинания от заклинателя (иллюзии). */
+    withinRange?: true;
   };
   /** Толчок на провале («Порыв ветра»): `on` — когда, `ALONG_LINE` — по линии сотворения. */
   push?: {
@@ -260,13 +279,122 @@ export interface ZoneProps {
   /** Снимает магическую тьму: круга не выше `upToLevel` или любую. */
   dispelDarkness?: { upToLevel: number } | 'ALL';
   /** Скрыта от тех, кто не видел сотворения и не нашёл её поиском («Шипы»). */
-  hidden?: { check: 'perception' };
+  hidden?: { check: 'perception' | 'investigation' };
   /** Исчезает, нанеся столько урона («Страж веры»). */
   damageCap?: number;
   /** Держится до конца следующего хода заклинателя («Ледяной шторм»). */
   lasts?: 'CASTER_NEXT_TURN_END';
   /** Вид урона срабатывания, когда он не тот, что при появлении («Стена из шипов» — 5б). */
   damageType?: string;
+  // Волна 5б (§11 плана w5): стены, барьеры, иллюзии, ловушки, местность, большие механики.
+  /** Срабатывание бьёт без спасброска («Огненная стена» — по букве SRD, «Запрет»). */
+  noSave?: true;
+  /** Стена из клеток (этап M); ввод — ломаная `cells` или кольцо вокруг `cell`. */
+  wall?: WallSpec;
+  /** Не пускает существ через свою границу (этап N). */
+  barrier?: BarrierSpec;
+  /**
+   * Пока внутри: состояния от существ этих типов не ложатся и не держат,
+   * их атаки по стоящим внутри — с помехой («Магический круг», «Освящение»).
+   * `*` — любой тип («Мужество»).
+   */
+  guards?: readonly {
+    types: readonly string[];
+    conditions: readonly ConditionCode[];
+    incomingDisadvantage?: true;
+  }[];
+  /** Зрительная иллюзия (этап O, Р7): заслоняет обзор неразоблачившим. */
+  illusion?: { physicalReveals?: true };
+  /** Ловушка (этап P): срабатывает на входе один раз и исчезает. */
+  trap?: true;
+  /**
+   * Перекрывает местность своих клеток (решение 4): `to: null` — обычная
+   * клетка. `depthFeet` — проход от клетки прицела вглубь, прочь от
+   * заклинателя («Проход сквозь стену»), а не область.
+   */
+  terrainOverride?: { from?: readonly string[]; to: string | null; depthFeet?: number };
+  /** Заклинания снаружи не выше круга не действуют внутри («Сфера неуязвимости», Р15). */
+  spellShield?: { maxLevel: number; perSlotAbove?: number };
+  /** Поле антимагии: внутри магия подавлена (§7 разбора). */
+  antimagic?: true;
+  /** Телепорт внутрь и наружу не работает; `save` — спасбросок на попытку выйти. */
+  noTeleport?: { save?: AbilityCode };
+  /** Срабатывания — только по существам этих типов («Запрет»). */
+  typeFilter?: readonly string[];
+  /** Следствия по кругам от сотворения, в начале хода заклинателя («Буря возмездия»). */
+  rounds?: Readonly<Record<number, ZoneRound>>;
+  /** Трещины в начале следующего хода заклинателя («Землетрясение»). */
+  fissures?: true;
+  /** Туман по тексту — его снимает «Уничтожение воды». */
+  fog?: true;
+  /** Снимает туман в своих клетках («Сотворение или уничтожение воды»). */
+  dispelsFog?: true;
+  /** Иллюзорный двойник заклинателя («Обманка»): метка на карте, ходит действием. */
+  double?: true;
+  /** Отпускает опутанных этими заклинаниями в своих клетках («Разговор с растениями» — «Опутывание»). */
+  releases?: readonly string[];
+}
+
+/** Стена (этап M). Все стены — в клетку толщиной: фут и пять футов на сетке неотличимы. */
+export interface WallSpec {
+  /** Длина ломаной в футах (у панелей — 10 × число панелей). */
+  lengthFeet: number;
+  /** Кольцо или купол радиусом столько футов вокруг `cell` (ввод — одна клетка). */
+  ringFeet?: number;
+  /** Гасит обзор и свет. */
+  opaque?: true;
+  /** Полное укрытие без заслона обзору (сила, лёд). */
+  solid?: true;
+  /** Укрытие ¾ сквозь стену («Клинковый барьер»). */
+  cover?: 'THREE_QUARTERS';
+  /** Непроходима. */
+  blocksMove?: true;
+  /** Летящих не крупнее этого не пропускает («Стена ветра»). */
+  blocksFlyingUpTo?: 'TINY' | 'SMALL';
+  /** Секции с КД и хитами: длина секции в футах, уязвимость. */
+  sections?: { feet: number; ac: number; hp: number; vulnerable?: readonly string[] };
+  /** Горячая сторона: срабатывания и на клетках в стольких футах с неё (слева, справа по ходу; внутрь, наружу). */
+  hotSide?: { withinFeet: number; side: 'LEFT' | 'RIGHT' | 'IN' | 'OUT' };
+  /** Немагические снаряды сквозь стену промахиваются. */
+  deflects?: 'NONMAGICAL_AMMO';
+  /** Разрушенная секция оставляет холодный воздух: спасбросок на входе. */
+  breach?: { ability: AbilityCode; dice: string; perSlot: string; type: string };
+  /** Окружённый со всех сторон — Ловкость, успех — выходит реакцией. */
+  encloses?: true;
+  /** Семь слоёв «Призматической стены» при проходе. */
+  prismatic?: true;
+}
+
+/** Барьер (этап N): кого не пускает через границу. */
+export interface BarrierSpec {
+  /** Внутрь, наружу или в обе стороны. */
+  crossing: 'IN' | 'OUT' | 'BOTH';
+  /** Только существ этих типов (выбор варианта у «Магического круга»). */
+  only?: readonly string[];
+  /** Всех, кроме этих типов («Оболочка от живого»). */
+  except?: readonly string[];
+  /** Свободно ходят те, кто был внутри при сотворении («Крошечная хижина»). */
+  insidersPass?: true;
+  /** Изнутри видно, снаружи — нет. */
+  opaqueFromOutside?: true;
+  /**
+   * Что не проходит сквозь границу, кроме существ: атаки и заклинания
+   * снаружи внутрь (`IN`) или в обе стороны (`BOTH`). Ящик «Силовой
+   * клетки» — всё в обе стороны; хижина — стрелы внутрь, заклинания — никак.
+   */
+  seals?: { attacks?: 'IN' | 'BOTH'; spells?: 'IN' | 'BOTH' };
+  /** Кончается, если держатель вдавил барьер в того, кого он не пускает. */
+  endsIfPressed?: true;
+  /** Кончается, когда держатель вышел наружу. */
+  endsIfHolderLeaves?: true;
+}
+
+/** Круг «Бури возмездия»: урон всем внутри или молнии по выбору, затем непогода. */
+export interface ZoneRound {
+  damage?: { dice: string; type: string };
+  bolts?: { count: number; ability: AbilityCode; dice: string; type: string };
+  /** С этого круга: трудность, заслонение, нет дальнобойных атак оружием. */
+  storm?: true;
 }
 
 export interface SpellMechanic {
@@ -455,6 +583,13 @@ export interface SpellMechanic {
   tags?: readonly 'impedingPlants'[];
   /** Чем кончается для носителя на высоте: падением («Полёт») или плавным спуском («Левитация»). */
   falls?: 'FLY' | 'LEVITATE';
+  /**
+   * Несколько областей одного сотворения (волна 5б): кубы «Огненной бури»
+   * гранью к грани, точки «Метеоритного дождя». Задетый — один раз.
+   */
+  multiArea?: { count: number; contiguous?: true };
+  /** Иллюзорные двойники перенаправляют атаки по носителю («Зеркальный образ»). */
+  duplicates?: { count: number };
   /** Что остаётся ведущему, словами. */
   gm?: string;
 }
@@ -469,6 +604,10 @@ export interface SpellVariant {
   endsOnDamage?: SpellMechanic['endsOnDamage'];
   /** «Сглаз»: от тошноты спасаются в конце хода, от сна и паники — нет. */
   repeatSave?: SpellMechanic['repeatSave'];
+  /** Зона варианта — поверх общей (волна 5б: кольцо стены, тип круга, вид символа). */
+  zone?: ZoneProps;
+  /** Поля SRD варианта — поверх общих (вид урона глифа). */
+  override?: SpellFieldOverride;
 }
 
 export function spellMechanic(code: string): SpellMechanic | null {
@@ -496,6 +635,8 @@ export function spellMechanicFor(code: string, variant?: string | null): SpellMe
   } = base;
   return {
     ...rest,
+    ...(chosen.zone ? { zone: { ...base.zone, ...chosen.zone } } : {}),
+    ...(chosen.override ? { override: { ...base.override, ...chosen.override } } : {}),
     ...(chosen.conditions ? { conditions: chosen.conditions } : {}),
     ...(chosen.modifiers ? { modifiers: chosen.modifiers } : {}),
     ...(chosen.temporaryHitPoints ? { temporaryHitPoints: chosen.temporaryHitPoints } : {}),
@@ -545,7 +686,18 @@ export function hasSpellEffect(mechanic: SpellMechanic | null): boolean {
       mechanic.repeatSave !== undefined ||
       mechanic.temporaryHitPointsEachTurn !== undefined ||
       (mechanic.conditionImmunities?.length ?? 0) > 0 ||
-      (mechanic.variants?.length ?? 0) > 0 ||
+      // Вариант со следствием на цели; варианты стены, круга, символа
+      // (волна 5б) живут в зоне и на фишке значка не оставляют.
+      (mechanic.variants ?? []).some(
+        (v) =>
+          v.conditions !== undefined ||
+          v.modifiers !== undefined ||
+          v.temporaryHitPoints !== undefined ||
+          v.endsOnDamage !== undefined ||
+          v.repeatSave !== undefined,
+      ) ||
+      // «Зеркальный образ»: счёт двойников живёт на заклинателе.
+      mechanic.duplicates !== undefined ||
       // «Внушение»: ни состояния, ни поправок — но эффект на цели нужен,
       // иначе снимать уроном нечего; «Огненный клинок» — то, чем бьют.
       mechanic.endsOnDamage !== undefined ||

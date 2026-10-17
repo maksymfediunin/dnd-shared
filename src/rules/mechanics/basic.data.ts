@@ -54,6 +54,8 @@ export const BASIC_ACTION_RECORDS: Readonly<Record<BasicAction, ActionFacet>> = 
     input: { target: 'CREATURE', options: ['PRONE', 'PUSH'] },
   },
   ESCAPE: { kind: 'action', ability: 'ESCAPE', economy: 'ACTION', input: { target: 'NONE' } },
+  // Изучить клетку (Р7): кнопка есть всегда — иначе её появление выдавало бы иллюзию.
+  DISCERN: { kind: 'action', ability: 'DISCERN', economy: 'ACTION', input: { target: 'AREA' } },
 };
 
 /** Ключ золотого сценария базового действия: `DASH` → `dash`, `USE_AN_OBJECT` → `use-an-object`. */

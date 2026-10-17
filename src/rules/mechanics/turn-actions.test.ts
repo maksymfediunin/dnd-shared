@@ -49,7 +49,8 @@ const kinds = (actions: ReturnType<typeof list>, kind: string) =>
   actions.filter((a) => a.kind === kind);
 
 describe('базовые действия', () => {
-  it('у воина 11 видов; высвобождение — только схваченному', () => {
+  // Волна 5б: «Изучить» (иллюзию — Анализом) — двенадцатый вид, есть всегда.
+  it('у воина 12 видов; высвобождение — только схваченному', () => {
     const basic = kinds(list(holder([])), 'BASIC');
     expect(basic.map((a) => a.kind === 'BASIC' && a.ability)).toEqual([
       'DASH',
@@ -62,10 +63,13 @@ describe('базовые действия', () => {
       'USE_AN_OBJECT',
       'GRAPPLE',
       'SHOVE',
+      'DISCERN',
     ]);
     const grappled = kinds(list(holder([]), {}, { grappled: true }), 'BASIC');
-    expect(grappled).toHaveLength(11);
-    expect(grappled.at(-1)).toMatchObject({ ability: 'ESCAPE', economy: 'ACTION' });
+    expect(grappled).toHaveLength(12);
+    expect(grappled.find((a) => a.kind === 'BASIC' && a.ability === 'ESCAPE')).toMatchObject({
+      economy: 'ACTION',
+    });
     expect(grappled.find((a) => a.kind === 'BASIC' && a.ability === 'GRAPPLE')).toMatchObject({
       economy: 'ATTACK',
     });

@@ -1,6 +1,7 @@
 import type { MapTerrainKind } from '../enums/map.js';
 import type { Grid } from './grid.js';
 import { type ObstaclePlacement, obstacleBlockedCells } from './obstacles.js';
+import type { ZoneProps } from './spell-mechanics.js';
 
 /**
  * Слой местности: ключ клетки (`cellKey`) → вид. Словарь, а не список:
@@ -60,10 +61,46 @@ export function terrainCells(
   return set;
 }
 
+/** Зона заклинания — то, что из неё нужно местности и проходимости (волна 5б). */
+export interface TerrainZone {
+  cells: readonly string[];
+  props: Pick<ZoneProps, 'terrainOverride' | 'wall'>;
+  fissures?: readonly string[];
+}
+
+/**
+ * Местность с поправками зон (решение 4, этап P волны 5б): «Проход сквозь
+ * стену» открывает камень, «Управление водой» осушает и затапливает,
+ * «Разговор с растениями» расчищает заросли, землетрясение рвёт трещины.
+ * Слой `Encounter.terrain` не правится — поправка живёт и уходит со
+ * сроком зоны. `NONE` в `from` — клетка без местности.
+ */
+export function effectiveTerrain(
+  terrain: MapTerrain | null | undefined,
+  zones: readonly TerrainZone[] = [],
+): MapTerrain {
+  const out: MapTerrain = { ...(terrain ?? {}) };
+  for (const zone of zones) {
+    const shift = zone.props.terrainOverride;
+    if (shift) {
+      for (const key of zone.cells) {
+        const now = out[key] ?? 'NONE';
+        if (shift.from && !shift.from.includes(now)) continue;
+        if (shift.to === null) delete out[key];
+        else out[key] = shift.to as MapTerrainKind;
+      }
+    }
+    for (const key of zone.fissures ?? []) out[key] = 'CHASM';
+  }
+  return out;
+}
+
 export interface SceneMap {
   obstacles: readonly (ObstaclePlacement & { blocksMovement: boolean })[];
   /** Нет — пустой слой: строки и снимки до появления местности. */
   terrain?: MapTerrain | null;
+  /** Зоны заклинаний: поправки местности и непроходимые стены (волна 5б). */
+  zones?: readonly TerrainZone[];
 }
 
 /**
@@ -76,11 +113,12 @@ export function sceneBlockedCells(scene: SceneMap): {
   walls: Set<string>;
   difficult: Set<string>;
 } {
-  const terrain = scene.terrain ?? {};
+  const terrain = effectiveTerrain(scene.terrain, scene.zones);
   return {
     walls: new Set([
       ...obstacleBlockedCells(scene.obstacles.filter((o) => o.blocksMovement)),
       ...terrainCells(terrain, (rule) => rule.blocksMovement),
+      ...(scene.zones ?? []).flatMap((zone) => (zone.props.wall?.blocksMove ? zone.cells : [])),
     ]),
     difficult: terrainCells(terrain, (rule) => rule.difficult),
   };

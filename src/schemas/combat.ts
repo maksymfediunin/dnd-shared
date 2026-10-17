@@ -166,8 +166,12 @@ export const castInputSchema = z
      */
     targetIds: z.array(z.uuid()).min(1).max(20).optional(),
     cell: targetCellSchema.optional(),
-    /** Несколько точек одного сотворения — «Пляшущие огоньки» (до четырёх, волна 5). */
-    cells: z.array(targetCellSchema).min(1).max(4).optional(),
+    /**
+     * Несколько точек одного сотворения — «Пляшущие огоньки» (до четырёх,
+     * волна 5); ломаная стены и кубы «Огненной бури» (до десяти, волна 5б).
+     * Сколько можно этому заклинанию, проверяет служба.
+     */
+    cells: z.array(targetCellSchema).min(1).max(10).optional(),
     /**
      * Клетка переноса — «Туманный шаг», «Переносящая дверь»: цель —
      * сам заклинатель, а куда он встанет, задаёт эта клетка.
@@ -351,6 +355,8 @@ export const BASIC_ACTIONS = [
   'GRAPPLE',
   'SHOVE',
   'ESCAPE',
+  // Волна 5б: изучить клетку — иллюзию разглядит Анализ против СЛ заклинателя.
+  'DISCERN',
 ] as const;
 export type BasicAction = (typeof BASIC_ACTIONS)[number];
 
@@ -781,6 +787,13 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
         dc: z.number().int().min(1),
       })
       .optional(),
+    /** Обычный снаряд унесла «Стена ветра» — автоматический промах (волна 5б). */
+    deflected: z.boolean().optional(),
+    /**
+     * «Зеркальный образ»: к20 перенаправления выпал — атака ушла в двойника
+     * (КД двойника — в `targetArmorClass`); попала — двойник разбит.
+     */
+    duplicate: z.object({ roll: z.number().int().min(1).max(20), hit: z.boolean() }).optional(),
     /** Атака заклинанием — каким. */
     spellCode: z.string().min(1).max(64).optional(),
     /** Атака при отходе — реакция, брошенная сервером сама (§6 дизайна доработок). */
@@ -968,6 +981,12 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
       .optional(),
     /** Куда перенёсся заклинатель («Туманный шаг»). */
     teleported: z.object({ x: z.number().int(), y: z.number().int() }).optional(),
+    /**
+     * Сотворение без следствия (волна 5б): заклинатель в поле антимагии,
+     * призматическая стена через чьё-то место, телепорт не вырвался из
+     * силовой клетки. Ячейка и действие потрачены.
+     */
+    fizzled: z.enum(['ANTIMAGIC', 'OCCUPIED', 'TELEPORT_HELD']).optional(),
     /** На кого легло следствие заклинания (провалившие спасбросок, задетые атакой). */
     affectedIds: z.array(z.uuid()).max(40).optional(),
     /** Временные хиты («Ложная жизнь») — кому и сколько. */

@@ -1,4 +1,63 @@
-import type { SpellMechanic } from './spell-mechanics.js';
+import type { ConditionCode } from '../enums/conditions.js';
+import type {
+  SpellMechanic,
+  SpellVariant,
+  WallSpec,
+  ZoneProps,
+  ZoneRound,
+} from './spell-mechanics.js';
+
+// Волна 5б: общие куски записей стен, барьеров и бури.
+
+/** Кого не пускают «Освящение» и «Магический круг». */
+const OUTSIDER_TYPES = ['celestial', 'elemental', 'fey', 'fiend', 'undead'] as const;
+const CHARM_FEAR: ConditionCode[] = ['charmed', 'frightened'];
+
+const HALLOW_ZONE: ZoneProps = {
+  barrier: { crossing: 'IN', only: OUTSIDER_TYPES },
+  guards: [{ types: OUTSIDER_TYPES, conditions: CHARM_FEAR }],
+};
+
+/** Тип круга — и прямой, и обращённый (держит внутри). Обращённый защиты снаружи не даёт — ponytail. */
+const MAGIC_CIRCLE_VARIANTS: SpellVariant[] = OUTSIDER_TYPES.flatMap((type) => [
+  {
+    key: type,
+    zone: {
+      barrier: { crossing: 'IN', only: [type] },
+      guards: [{ types: [type], conditions: CHARM_FEAR, incomingDisadvantage: true }],
+    },
+  },
+  { key: `${type}-reverse`, zone: { barrier: { crossing: 'OUT', only: [type] } } },
+]);
+
+/** Тип существ и вид урона «Запрета»: один тип или все пять. */
+const FORBIDDANCE_VARIANTS: SpellVariant[] = ['radiant', 'necrotic'].flatMap((damageType) =>
+  [...OUTSIDER_TYPES, 'all'].map((type) => ({
+    key: `${type}-${damageType}`,
+    override: { damageType },
+    zone: { typeFilter: type === 'all' ? OUTSIDER_TYPES : [type] },
+  })),
+);
+
+const ICE_WALL: WallSpec = {
+  lengthFeet: 100,
+  solid: true,
+  blocksMove: true,
+  sections: { feet: 10, ac: 12, hp: 30, vulnerable: ['fire'] },
+  breach: { ability: 'constitution', dice: '5d6', perSlot: '1d6', type: 'cold' },
+};
+
+const STORM_ROUNDS: Readonly<Record<number, ZoneRound>> = {
+  2: { damage: { dice: '1d6', type: 'acid' } },
+  3: { bolts: { count: 6, ability: 'dexterity', dice: '10d6', type: 'lightning' } },
+  4: { damage: { dice: '2d6', type: 'bludgeoning' } },
+  ...Object.fromEntries(
+    [5, 6, 7, 8, 9, 10].map((round) => [
+      round,
+      { damage: { dice: '1d6', type: 'cold' }, storm: true } as ZoneRound,
+    ]),
+  ),
+};
 
 /**
  * Механика заклинаний сверх машинных полей SRD — по тексту описания
@@ -41,10 +100,15 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     gm: 'Оживляет до десяти предметов как существ под контролем заклинателя — ведущий добавляет их по таблице размеров',
   },
   'antilife-shell': {
-    gm: 'Барьер радиусом 10 фт движется с заклинателем и не пускает всех, кроме нежити и конструктов; ведущий следит за проходом',
+    // Барьер ходит с заклинателем; вдавил его в живого — заклинание кончилось.
+    zone: {
+      aura: 10,
+      barrier: { crossing: 'IN', except: ['undead', 'construct'], endsIfPressed: true },
+    },
   },
   'antimagic-field': {
-    gm: 'Сфера 10 фт подавляет магию, призванных существ и магические предметы — ведущий',
+    // Большая механика (§7 разбора): подавление в клетках сферы.
+    zone: { aura: 10, antimagic: true },
   },
   'antipathy-sympathy': {
     gm: 'Аура притяжения/отторжения для указанного вида существ: Мдр-спасбросок, при антипатии испуг, повтор спасброска при выходе из зоны',
@@ -118,8 +182,18 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
   },
   'blade-barrier': {
-    gm: 'Стена клинков даёт укрытие три четверти и труднопроходима; 6d10 рубящего при первом входе за ход или в начале хода — ведущий',
-    zone: { on: ['ENTER', 'START'] },
+    zone: {
+      on: ['ENTER', 'START'],
+      difficult: 2,
+      wall: { lengthFeet: 100, cover: 'THREE_QUARTERS' },
+    },
+    variants: [
+      { key: 'line' },
+      {
+        key: 'ring',
+        zone: { wall: { lengthFeet: 100, ringFeet: 30, cover: 'THREE_QUARTERS' } },
+      },
+    ],
   },
   bless: { targets: { base: 3, perSlot: 1 }, modifiers: { attackDice: '1d4', saveDice: '1d4' } },
   blight: {
@@ -192,6 +266,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     zone: {
       on: ['ENTER', 'START'],
       obscure: 'HEAVY',
+      // «Poisonous, yellow-green fog» — туман по тексту: его снимает «Уничтожение воды».
+      fog: true,
       move: { economy: 'CASTER_TURN_START', feet: 10, direction: 'AWAY_FROM_CASTER' },
       dispersedBy: 'WIND',
     },
@@ -258,7 +334,27 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   contingency: { gm: 'Отложенное заклинание до 5-го круга срабатывает по условию; решает ведущий' },
   'continual-flame': { light: { bright: 20, dim: 20, on: 'OBJECT' } },
-  'control-water': { gm: 'Управление водой: наводнение, расступание, перенаправление, водоворот' },
+  'control-water': {
+    seen: 'POINT',
+    // «Перенаправить поток» — вне перечня (Р10): течение сцена не моделирует.
+    zone: {},
+    variants: [
+      {
+        key: 'part',
+        zone: { terrainOverride: { from: ['DEEP_WATER', 'SHALLOW_WATER'], to: null } },
+      },
+      { key: 'flood', zone: { terrainOverride: { from: ['SHALLOW_WATER'], to: 'DEEP_WATER' } } },
+      {
+        key: 'whirlpool',
+        conditions: ['restrained'],
+        zone: {
+          on: ['ENTER', 'START'],
+          conditions: ['restrained'],
+          escape: { checks: ['strength'], economy: 'ACTION', disadvantage: true },
+        },
+      },
+    ],
+  },
   'control-weather': {
     outOfCombat: 'Сотворение 10 минут, перемена погоды за 1d4×10 минут — вне сцены.',
   },
@@ -267,7 +363,10 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     reaction: true,
   },
   'create-food-and-water': { outOfCombat: 'Еда и вода — быт.', point: true },
-  'create-or-destroy-water': { gm: 'Создание или уничтожение воды, решает ведущий' },
+  'create-or-destroy-water': {
+    // Создать воду — быт и тушение огня по предметам (Р3); уничтожить — туман.
+    variants: [{ key: 'destroy', zone: { dispelsFog: true } }, { key: 'create' }],
+  },
   'create-undead': {
     point: true,
     gm: 'Превращает до трёх трупов в упырей под контролем заклинателя на 24 часа; только ночью',
@@ -357,7 +456,18 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   druidcraft: { outOfCombat: 'Мелкие природные эффекты — без следствий.', point: true },
   earthquake: {
     seen: 'POINT',
-    gm: 'Зона 100 фт — труднопроходимая; на земле существа: Тел-спасбросок на сброс концентрации, Лов-спасбросок на сбивание с ног (при сотворении и в конце хода заклинателя); трещины, обрушение построек (50 дробящего) — ведущий',
+    override: { saveAbility: 'dexterity' },
+    conditions: ['prone'],
+    // Постройки и их обрушение — Р3; места трещин — по зерну боя (Р10).
+    zone: {
+      on: ['CASTER_TURN_END'],
+      onCast: true,
+      ground: true,
+      conditions: ['prone'],
+      difficult: 2,
+      concentrationSave: { ability: 'constitution', on: ['CASTER_TURN_END'] },
+      fissures: true,
+    },
   },
   'eldritch-blast': { rays: { byCasterLevel: { '1': 1, '5': 2, '11': 3, '17': 4 }, dice: '1d10' } },
   'enhance-ability': {
@@ -472,7 +582,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     ],
   },
   'fire-storm': {
-    gm: 'Область — до десяти 10-футовых кубов по выбору заклинателя; поджигает предметы',
+    multiArea: { count: 10, contiguous: true },
+    override: { area: { shape: 'CUBE', size: 10 } },
   },
   'flame-blade': {
     gm: 'Клинок светит ярко на 10 фт и тускло ещё на 10; отпущенный клинок вызывают снова бонусным действием',
@@ -505,11 +616,31 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     falls: 'FLY',
   },
   forbiddance: {
-    gm: 'Защита от телепорта и пространственных перемещений; выбранные типы существ получают 5d10 излучения или некротики при входе или начале хода',
-    override: { area: null },
+    // 40 000 кв. футов — квадрат 200×200 от точки.
+    override: {
+      area: { shape: 'CUBE', size: 200 },
+      damageAtSlotLevel: {
+        '6': '5d10',
+        '7': '5d10',
+        '8': '5d10',
+        '9': '5d10',
+      },
+      damageType: 'radiant',
+    },
+    zone: { on: ['ENTER', 'START'], noSave: true, noTeleport: {} },
+    variants: FORBIDDANCE_VARIANTS,
   },
   forcecage: {
-    gm: 'Невидимая клетка/коробка из силы; телепортация изнутри требует Хар-спасбросок — ведущий',
+    seen: 'POINT',
+    zone: { barrier: { crossing: 'BOTH' }, noTeleport: { save: 'charisma' } },
+    variants: [
+      { key: 'cage' },
+      {
+        key: 'box',
+        override: { area: { shape: 'CUBE', size: 10 } },
+        zone: { barrier: { crossing: 'BOTH', seals: { attacks: 'BOTH', spells: 'BOTH' } } },
+      },
+    ],
   },
   foresight: {
     modifiers: {
@@ -555,10 +686,30 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   glibness: { outOfCombat: 'Проверки Харизмы и обман детекторов лжи — общение.' },
   'globe-of-invulnerability': {
     selfOnly: true,
-    gm: 'Заклинания до 5-го круга извне не действуют на существ внутри сферы 10 фт; ведущий следит за этим',
+    zone: { spellShield: { maxLevel: 5, perSlotAbove: 1 } },
   },
   'glyph-of-warding': {
-    gm: 'Ловушка срабатывает по условию ведущего: взрыв 20 фт либо хранимое заклинание',
+    // Хранимое заклинание — `castAs` волны 8; заготовка до боя — волна 6.
+    override: {
+      area: { shape: 'SPHERE', size: 20 },
+      saveAbility: 'dexterity',
+      saveHalfOnSuccess: true,
+      damageAtSlotLevel: {
+        '3': '5d8',
+        '4': '6d8',
+        '5': '7d8',
+        '6': '8d8',
+        '7': '9d8',
+        '8': '10d8',
+        '9': '11d8',
+      },
+      damageType: 'thunder',
+    },
+    zone: { on: ['ENTER'], trap: true, hidden: { check: 'investigation' } },
+    variants: ['acid', 'cold', 'fire', 'lightning', 'thunder'].map((type) => ({
+      key: type,
+      override: { damageType: type },
+    })),
   },
   goodberry: { selfOnly: true, items: { code: 'goodberry', count: 10 } },
   grease: {
@@ -602,8 +753,26 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
   },
   hallow: {
-    gm: 'Освящённая зона 60 фт: небожители, элементали, феи, исчадия и нежить не входят, снимает очарование/испуг/одержимость; плюс дополнительный эффект на выбор (мужество, страх, тьма, свет и др.) со спасброском Харизмы при входе',
-    override: { saveAbility: null },
+    // Языки, вечный покой — вне боя; защита и уязвимость к энергии — с выбором вида, не сделано.
+    override: { saveAbility: 'charisma' },
+    zone: HALLOW_ZONE,
+    variants: [
+      {
+        key: 'courage',
+        zone: {
+          guards: [...(HALLOW_ZONE.guards ?? []), { types: ['*'], conditions: ['frightened'] }],
+        },
+      },
+      {
+        key: 'fear',
+        conditions: ['frightened'],
+        zone: { on: ['ENTER', 'START'], conditions: ['frightened'] },
+      },
+      { key: 'silence', zone: { silence: true } },
+      { key: 'darkness', zone: { obscure: 'HEAVY', magicalDarkness: true } },
+      { key: 'daylight', zone: { dispelDarkness: { upToLevel: 5 } } },
+      { key: 'interference', zone: { noTeleport: {} } },
+    ],
   },
   'hallucinatory-terrain': {
     outOfCombat:
@@ -759,8 +928,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'mage-hand': { outOfCombat: 'Атаковать не может, предметы сцены не моделируются.', point: true },
   'magic-circle': {
     seen: 'POINT',
-    gm: 'Круг против выбранного типа существ: не входят, помеха атакам по целям внутри, нельзя очаровать/испугать',
     override: { saveAbility: null },
+    variants: MAGIC_CIRCLE_VARIANTS,
   },
   'magic-jar': {
     gm: 'Вселение души в контейнер и захват тела гуманоида (спасбросок Хар) — ведущий ведёт вручную',
@@ -778,7 +947,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'major-image': {
     seen: 'POINT',
     point: true,
-    gm: 'Иллюзия размером до куба 20 фт — ведущий решает, кто её распознал',
+    override: { area: { shape: 'CUBE', size: 20 } },
+    zone: {
+      illusion: { physicalReveals: true },
+      move: { economy: 'ACTION', withinRange: true },
+    },
   },
   'mass-cure-wounds': {
     targets: { base: 6 },
@@ -816,7 +989,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   message: { outOfCombat: 'Шёпот — общение.' },
   'meteor-swarm': {
     seen: 'POINT',
-    gm: 'Четыре точки взрыва, области могут пересекаться — существо получает урон один раз; урон двух типов: 20d6 огня и 20d6 дробящего; сфера обходит углы; поджигает предметы',
+    multiArea: { count: 4 },
     override: { damageTypes: ['fire', 'bludgeoning'] },
   },
   'mind-blank': {
@@ -825,17 +998,21 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'minor-illusion': {
     point: true,
-    gm: 'Иллюзия звука или образа; проверка Расследования против СЛ заклинателя',
+    override: { area: { shape: 'CUBE', size: 5 } },
+    zone: { illusion: { physicalReveals: true } },
   },
   'mirage-arcane': { outOfCombat: 'Иллюзия местности на 10 дней — вне сцены.' },
   'mirror-image': {
-    gm: 'Три двойника перенаправляют атаки по d20 (6+/8+/11+ по числу двойников), КД двойника 10 + Лов, ломаются от попадания',
+    bearer: 'CASTER',
+    duplicates: { count: 3 },
   },
   mislead: {
     conditions: ['invisible'],
     endsWhenBearerAttacks: true,
     selfOnly: true,
-    gm: 'Иллюзорный двойник заклинателя; ведущий двигает его вручную',
+    // Двойник — метка на карте, ходит действием на две скорости. Смотреть
+    // его глазами — бонусом, ослепнув и оглохнув самому: не сделано (ponytail).
+    zone: { double: true, move: { economy: 'ACTION', speedTimes: 2 } },
   },
   'misty-step': { seen: 'POINT', teleportFeet: 30 },
   'modify-memory': {
@@ -861,7 +1038,12 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     // Аура 30 футов: союзники в ней получают +10 к Скрытности (читает проверка).
     modifiers: { checkBonus: { stealth: 10 } },
   },
-  passwall: { seen: 'POINT', point: true, gm: 'Проход в стене 5×8×20 фт; сюжетное' },
+  passwall: {
+    seen: 'POINT',
+    point: true,
+    // Проход шириной в клетку, глубиной 20 футов — от клетки прицела прочь от заклинателя.
+    zone: { terrainOverride: { from: ['WALL'], to: null, depthFeet: 20 } },
+  },
   'phantasmal-killer': {
     seen: 'TARGET',
     conditions: ['frightened'],
@@ -916,7 +1098,19 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'prismatic-wall': {
     seen: 'POINT',
-    gm: 'Стена из семи слоёв: ослепление Тел-спасброском при приближении, каждый слой при прохождении — Лов-спасбросок (огонь/кислота/электричество/яд/холод 10d6, опутывание, ослепление и перенос) — ведущий',
+    light: { bright: 100, dim: 100, on: 'ZONE' },
+    zone: {
+      on: ['ENTER', 'START'],
+      noSave: true,
+      wall: { lengthFeet: 90, opaque: true, prismatic: true },
+    },
+    variants: [
+      { key: 'line' },
+      {
+        key: 'sphere',
+        zone: { wall: { lengthFeet: 90, ringFeet: 15, opaque: true, prismatic: true } },
+      },
+    ],
   },
   'private-sanctum': { outOfCombat: 'Охрана помещения на сутки — разведка и защита.' },
   'produce-flame': {
@@ -966,7 +1160,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   reincarnate: { outOfCombat: 'Сотворение 1 час — вне боя.' },
   'remove-curse': { gm: 'Снимает проклятия с существа или предмета' },
   'resilient-sphere': {
-    gm: 'Сфера силы заключает цель; ничто не проходит сквозь неё, цель катит её на полскорости; ведущий отслеживает вручную',
+    seen: 'TARGET',
+    modifiers: { enclosed: true, speedMultiplier: 0.5 },
   },
   resistance: { modifiers: { saveDice: '1d4' }, consumedOnSave: true },
   resurrection: { outOfCombat: 'Сотворение 1 час — вне боя.' },
@@ -1014,7 +1209,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   silence: { zone: { silence: true } },
   'silent-image': {
-    gm: 'Зрительная иллюзия до куба 15 фт, двигается действием; распознаётся проверкой Анализа против СЛ',
+    point: true,
+    zone: {
+      illusion: { physicalReveals: true },
+      move: { economy: 'ACTION', withinRange: true },
+    },
   },
   simulacrum: { gm: 'Создаёт копию существа с половиной хитов — ведущий' },
   'sleet-storm': {
@@ -1037,7 +1236,15 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'speak-with-animals': { outOfCombat: 'Разговор со зверями — общение.' },
   'speak-with-dead': { outOfCombat: 'Пять вопросов трупу — разведка.', point: true },
-  'speak-with-plants': { gm: 'Растения общаются; меняют проходимость местности — ведущий' },
+  'speak-with-plants': {
+    // Расспросы растений — вне боя; заросли расчищаются или растут, растения
+    // «Опутывания» отпускают пленников.
+    zone: { releases: ['entangle'] },
+    variants: [
+      { key: 'clear', zone: { terrainOverride: { from: ['UNDERBRUSH'], to: null } } },
+      { key: 'overgrow', zone: { terrainOverride: { from: ['NONE'], to: 'UNDERBRUSH' } } },
+    ],
+  },
   'spider-climb': { gm: 'Лазание по стенам и потолку — решает ведущий' },
   'spike-growth': {
     zone: {
@@ -1084,7 +1291,21 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'storm-of-vengeance': {
     seen: 'POINT',
     conditions: ['deafened'],
-    gm: 'При сотворении Тел-спасбросок: 2d6 звука; далее по раундам — кислотный дождь, 6 молний (10d6, Лов), град 2d6, ветер и холодный дождь; труднопроходимая местность и сильное заслонение обзора',
+    // Высота облака (5000 фт) — без высоты: вся сцена «под облаком» (§7 разбора).
+    zone: { rounds: STORM_ROUNDS },
+    variants: [
+      { key: 'gathering' },
+      {
+        key: 'storm',
+        zone: {
+          rounds: STORM_ROUNDS,
+          obscure: 'HEAVY',
+          difficult: 2,
+          disperses: true,
+          concentrationSave: { ability: 'constitution', dc: 10, on: ['START'] },
+        },
+      },
+    ],
   },
   suggestion: {
     seen: 'TARGET',
@@ -1104,7 +1325,45 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     zone: { dispelDarkness: 'ALL' },
   },
   symbol: {
-    gm: 'Символ-ловушка по условию; эффект на выбор: смерть (Тел, 10d10 некротика), раздор, страх, безнадёжность, безумие, боль, сон, оглушение — ведущий',
+    // Раздор, безнадёжность, безумие и бегство от страха — `turnPolicy` волны 8;
+    // заготовка до боя — волна 6.
+    override: { area: { shape: 'CUBE', size: 10 }, saveAbility: 'constitution' },
+    zone: { on: ['ENTER', 'END'], trap: true, hidden: { check: 'investigation' } },
+    variants: [
+      {
+        key: 'death',
+        override: {
+          saveAbility: 'constitution',
+          saveHalfOnSuccess: true,
+          damageAtSlotLevel: { '7': '10d10', '8': '10d10', '9': '10d10' },
+          damageType: 'necrotic',
+        },
+      },
+      {
+        key: 'pain',
+        conditions: ['incapacitated'],
+        override: { saveAbility: 'constitution' },
+        zone: { conditions: ['incapacitated'] },
+      },
+      {
+        key: 'sleep',
+        conditions: ['unconscious'],
+        override: { saveAbility: 'wisdom' },
+        zone: { conditions: ['unconscious'] },
+      },
+      {
+        key: 'stunning',
+        conditions: ['stunned'],
+        override: { saveAbility: 'wisdom' },
+        zone: { conditions: ['stunned'] },
+      },
+      {
+        key: 'fear',
+        conditions: ['frightened'],
+        override: { saveAbility: 'wisdom' },
+        zone: { conditions: ['frightened'] },
+      },
+    ],
   },
   telekinesis: {
     seen: 'TARGET',
@@ -1125,7 +1384,17 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   thaumaturgy: { outOfCombat: 'Знамения — без следствий.', point: true },
   'time-stop': { gm: 'Заклинатель берёт 1d4+1 хода подряд — ведущий' },
-  'tiny-hut': { gm: 'Неподвижный купол силового поля, пропускает только внутренних — ведущий' },
+  'tiny-hut': {
+    zone: {
+      barrier: {
+        crossing: 'IN',
+        insidersPass: true,
+        opaqueFromOutside: true,
+        seals: { attacks: 'IN', spells: 'BOTH' },
+        endsIfHolderLeaves: true,
+      },
+    },
+  },
   tongues: { outOfCombat: 'Понимание языков — общение.' },
   'transport-via-plants': { point: true, gm: 'Портал между растениями — ведущий' },
   'tree-stride': {
@@ -1162,23 +1431,90 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     until: { who: 'TARGET', at: 'END' },
   },
   'wall-of-fire': {
-    gm: 'Стена огня непрозрачна; 5d8 огня тому, кто оканчивает ход в 10 фт от выбранной стороны или в стене, либо впервые входит в неё за ход — ведущий',
-    zone: { on: ['ENTER', 'END'], onCast: true },
+    // Горячая сторона бьёт без спасброска — по букве SRD (разбор писал «Лов»).
+    zone: {
+      on: ['ENTER', 'END'],
+      onCast: true,
+      noSave: true,
+      wall: { lengthFeet: 60, opaque: true, hotSide: { withinFeet: 10, side: 'LEFT' } },
+    },
+    variants: [
+      { key: 'line-left' },
+      {
+        key: 'line-right',
+        zone: {
+          wall: { lengthFeet: 60, opaque: true, hotSide: { withinFeet: 10, side: 'RIGHT' } },
+        },
+      },
+      {
+        key: 'ring-out',
+        zone: {
+          wall: {
+            lengthFeet: 60,
+            ringFeet: 10,
+            opaque: true,
+            hotSide: { withinFeet: 10, side: 'OUT' },
+          },
+        },
+      },
+      {
+        key: 'ring-in',
+        zone: {
+          wall: {
+            lengthFeet: 60,
+            ringFeet: 10,
+            opaque: true,
+            hotSide: { withinFeet: 10, side: 'IN' },
+          },
+        },
+      },
+    ],
   },
   'wall-of-force': {
     point: true,
-    gm: 'Невидимая стена силы, неуязвима для урона; ведущий отслеживает форму и положение',
+    // Неуязвима, не рассеивается; уничтожает её «Распад» — волна 8.
+    zone: { wall: { lengthFeet: 100, solid: true, blocksMove: true } },
+    variants: [
+      { key: 'panels' },
+      {
+        key: 'dome',
+        zone: { wall: { lengthFeet: 100, ringFeet: 10, solid: true, blocksMove: true } },
+      },
+    ],
   },
   'wall-of-ice': {
-    gm: 'Стена льда (КД 12, 30 хп на секцию, уязвима к огню); холодный воздух при проходе — Тел-спасбросок, 5d6 холода; ведущий',
+    // Холодный воздух прорванной секции — срабатывание на входе, только там.
+    zone: { on: ['ENTER'], onCast: true, wall: ICE_WALL },
+    variants: [
+      { key: 'panels' },
+      { key: 'dome', zone: { on: ['ENTER'], onCast: true, wall: { ...ICE_WALL, ringFeet: 10 } } },
+    ],
   },
   'wall-of-stone': {
     point: true,
-    gm: 'Каменная стена (КД 15, 30 хитов за дюйм толщины); существо в замкнутом пространстве делает спасбросок Ловкости и реакцией выходит; ведущий',
+    // Панели 10×20 толщиной 3 дюйма и опоры пролёта — не сделано: панели 10×10.
+    zone: {
+      wall: {
+        lengthFeet: 100,
+        opaque: true,
+        blocksMove: true,
+        sections: { feet: 10, ac: 15, hp: 180 },
+        encloses: true,
+      },
+    },
   },
   'wall-of-thorns': {
-    gm: 'Стена блокирует обзор, движение сквозь неё x4 цена',
-    zone: { on: ['ENTER', 'END'], onCast: true, damageType: 'slashing' },
+    zone: {
+      on: ['ENTER', 'END'],
+      onCast: true,
+      damageType: 'slashing',
+      difficult: 4,
+      wall: { lengthFeet: 60, opaque: true },
+    },
+    variants: [
+      { key: 'line' },
+      { key: 'ring', zone: { wall: { lengthFeet: 60, ringFeet: 10, opaque: true } } },
+    ],
   },
   'warding-bond': {
     modifiers: {
@@ -1233,7 +1569,10 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     gm: 'Газообразная форма, полёт 300 фт и сопротивление немагическому оружию до 10 согласных существ; возврат 1 минута',
   },
   'wind-wall': {
-    gm: 'Стена ветра: снаряды дальнего боя в цель за стеной промахиваются; мелкие летающие не проходят; газы удержаны',
+    zone: {
+      disperses: true,
+      wall: { lengthFeet: 50, blocksFlyingUpTo: 'SMALL', deflects: 'NONMAGICAL_AMMO' },
+    },
   },
   wish: { gm: 'Дублирует заклинания до 8-го круга или иной эффект по решению ведущего' },
   'word-of-recall': { gm: 'Телепорт заклинателя и до 5 существ в святилище — ведущий' },
@@ -1253,7 +1592,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   fireball: {},
   'fog-cloud': {
     // Рассеивает ветер («Порыв ветра»); заменяет прежний список OBSCURING_SPELL_CODES.
-    zone: { obscure: 'HEAVY', dispersedBy: 'WIND' },
+    zone: { obscure: 'HEAVY', dispersedBy: 'WIND', fog: true },
   },
   'healing-word': { seen: 'TARGET' },
   'hunters-mark': { seen: 'TARGET' },

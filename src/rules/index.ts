@@ -31,4 +31,5 @@ export * from './spell-targets.js';
 export * from './spells.js';
 export * from './terrain.js';
 export * from './vision.js';
+export * from './walls.js';
 export * from './zones.js';

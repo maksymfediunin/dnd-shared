@@ -202,7 +202,10 @@ describe('механика заклинаний', () => {
         bearer: m.bearer,
         conditions: m.conditions,
         modifiers: m.modifiers,
-        variants: m.variants,
+        // Вариант стены (панели или купол, волна 5б) следствий на фишку не несёт.
+        variants: m.variants?.filter((v) => v.conditions || v.modifiers).length
+          ? m.variants
+          : undefined,
       };
       expect(
         Object.fromEntries(Object.entries(clash).filter(([, value]) => value !== undefined)),

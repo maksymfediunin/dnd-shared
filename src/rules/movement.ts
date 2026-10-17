@@ -4,7 +4,7 @@ import { isEnemy, type Placed } from './combat.js';
 import { cellKey, cellsOf, footprint, type Grid } from './grid.js';
 import { type ObstaclePlacement, obstacleBlockedCells } from './obstacles.js';
 import type { ZoneProps } from './spell-mechanics.js';
-import { MAP_TERRAIN_RULES, type MapTerrain } from './terrain.js';
+import { effectiveTerrain, MAP_TERRAIN_RULES, type MapTerrain } from './terrain.js';
 
 /**
  * Проходимость клеток для одного шагающего (план волны 5, §4.4): три слоя
@@ -21,11 +21,21 @@ export interface MovementGridInput {
   cellSizeFeet: number;
   terrain?: MapTerrain | null;
   obstacles: readonly (ObstaclePlacement & { blocksMovement: boolean })[];
-  zones: readonly { cells: readonly string[]; props: Pick<ZoneProps, 'difficult' | 'ground'> }[];
+  zones: readonly {
+    cells: readonly string[];
+    props: Pick<ZoneProps, 'difficult' | 'ground' | 'wall' | 'barrier' | 'terrainOverride'>;
+    /** Держатель зоны: свой барьер его пускает. */
+    holderId?: string;
+    /** Бывшие внутри при сотворении («Крошечная хижина»). */
+    insiders?: readonly string[];
+    fissures?: readonly string[];
+  }[];
   mover: Placed & {
     id: string;
     side?: ParticipantSide | null;
     monsterId?: string | null;
+    /** Тип существа для барьеров по типу (волна 5б); нет — гуманоид. */
+    creatureType?: string;
     /** На высоте и с полётом: пропасть и вода не держат, наземные зоны и трудность не действуют. */
     flying?: boolean;
     rules?: {
@@ -58,6 +68,23 @@ export interface MovementGrid {
 
 const sizeRank = (p: Placed) => SIZE_CATEGORIES.indexOf(p.size);
 
+/**
+ * Пускает ли барьер шагающего (этап N): держатель — всегда; по типу —
+ * «только этих» или «всех, кроме этих»; бывших внутри при сотворении —
+ * если барьер их пускает. Тип — нижним регистром, рой — тип его существ.
+ */
+export function passesBarrier(
+  barrier: NonNullable<ZoneProps['barrier']>,
+  zone: { holderId?: string; insiders?: readonly string[] },
+  mover: { id: string; creatureType?: string },
+): boolean {
+  if (mover.id === zone.holderId) return true;
+  const type = (mover.creatureType ?? 'humanoid').toLowerCase();
+  if (barrier.only && !barrier.only.includes(type)) return true;
+  if (barrier.except?.includes(type)) return true;
+  return barrier.insidersPass === true && (zone.insiders ?? []).includes(mover.id);
+}
+
 export function movementGrid(input: MovementGridInput): MovementGrid {
   const { mover } = input;
   const rules = mover.rules ?? {};
@@ -66,7 +93,7 @@ export function movementGrid(input: MovementGridInput): MovementGrid {
   const multipliers = new Map<string, number>();
   const tokens = new Set<string>();
 
-  for (const [key, kind] of Object.entries(input.terrain ?? {})) {
+  for (const [key, kind] of Object.entries(effectiveTerrain(input.terrain, input.zones))) {
     const rule = MAP_TERRAIN_RULES[kind];
     if (rule.blocksMovement) {
       if (mover.flying && FLYOVER.has(kind)) continue;
@@ -84,6 +111,36 @@ export function movementGrid(input: MovementGridInput): MovementGrid {
     if (!zone.props.difficult || (zone.props.ground && mover.flying)) continue;
     for (const key of zone.cells) {
       multipliers.set(key, Math.max(multipliers.get(key) ?? 1, zone.props.difficult));
+    }
+  }
+
+  // Стены и барьеры волны 5б (§11 плана w5, этапы M–N).
+  const moverCells = cellsOf(mover, footprint(mover.size)).map(cellKey);
+  for (const zone of input.zones) {
+    const wall = zone.props.wall;
+    if (wall) {
+      const blocksFlyer =
+        wall.blocksFlyingUpTo !== undefined &&
+        mover.flying === true &&
+        sizeRank(mover) <= SIZE_CATEGORIES.indexOf(wall.blocksFlyingUpTo);
+      if (wall.blocksMove || blocksFlyer) for (const key of zone.cells) walls.add(key);
+    }
+    const barrier = zone.props.barrier;
+    if (barrier && !passesBarrier(barrier, zone, mover)) {
+      const cells = new Set(zone.cells);
+      const inside = moverCells.some((key) => cells.has(key));
+      if (!inside && barrier.crossing !== 'OUT') for (const key of cells) walls.add(key);
+      if (inside && barrier.crossing !== 'IN') {
+        for (const key of cells) {
+          const [x = 0, y = 0] = key.split(':').map(Number);
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const next = cellKey({ x: x + dx, y: y + dy });
+              if (!cells.has(next)) walls.add(next);
+            }
+          }
+        }
+      }
     }
   }
 

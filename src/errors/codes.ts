@@ -200,6 +200,12 @@ export const ERROR_CODES = {
   SPELL_SILENCED: 'SPELL_SILENCED',
   /** Подняться в воздух нечем: нет скорости полёта и левитации. */
   CANNOT_FLY: 'CANNOT_FLY',
+  /** Стена не той формы: длиннее записанной, без точек или кольцо без центра (волна 5б). */
+  WALL_SHAPE_INVALID: 'WALL_SHAPE_INVALID',
+  /** Телепорт в зону или из неё запрещён («Запрет», поле антимагии, «Освящение»). */
+  TELEPORT_BLOCKED: 'TELEPORT_BLOCKED',
+  /** Дальнобойная атака оружием в буре невозможна («Буря возмездия», круги 5–10). */
+  RANGED_ATTACKS_BLOCKED: 'RANGED_ATTACKS_BLOCKED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
