@@ -1551,6 +1551,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       difficult: 2,
       obscure: 'LIGHT',
       escape: { checks: ['strength'], economy: 'ACTION' },
+      // Волна 5б: огонь выжигает клетку, начавший ход в огне — 2к4 огня.
+      flammable: { dice: '2d4', type: 'fire' },
     },
   },
   weird: {
