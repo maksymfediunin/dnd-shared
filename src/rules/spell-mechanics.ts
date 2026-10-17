@@ -613,6 +613,8 @@ export interface SpellVariant {
   zone?: ZoneProps;
   /** Поля SRD варианта — поверх общих (вид урона глифа). */
   override?: SpellFieldOverride;
+  /** Свет варианта («Освящение» — дневной свет). */
+  light?: LightSpec;
 }
 
 export function spellMechanic(code: string): SpellMechanic | null {
@@ -642,6 +644,7 @@ export function spellMechanicFor(code: string, variant?: string | null): SpellMe
     ...rest,
     ...(chosen.zone ? { zone: { ...base.zone, ...chosen.zone } } : {}),
     ...(chosen.override ? { override: { ...base.override, ...chosen.override } } : {}),
+    ...(chosen.light ? { light: chosen.light } : {}),
     ...(chosen.conditions ? { conditions: chosen.conditions } : {}),
     ...(chosen.modifiers ? { modifiers: chosen.modifiers } : {}),
     ...(chosen.temporaryHitPoints ? { temporaryHitPoints: chosen.temporaryHitPoints } : {}),

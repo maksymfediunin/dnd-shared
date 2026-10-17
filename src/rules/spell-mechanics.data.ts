@@ -768,7 +768,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       },
       { key: 'silence', zone: { silence: true } },
       { key: 'darkness', zone: { obscure: 'HEAVY', magicalDarkness: true } },
-      { key: 'daylight', zone: { dispelDarkness: { upToLevel: 5 } } },
+      // Свет из центра на 60 футов; тьму «ниже круга ячейки» — до 4-го
+      // (ponytail: ячейка выше пятой не учитывается).
+      {
+        key: 'daylight',
+        light: { bright: 60, dim: 0, on: 'ZONE' },
+        zone: { dispelDarkness: { upToLevel: 4 } },
+      },
       { key: 'interference', zone: { noTeleport: {} } },
     ],
   },
