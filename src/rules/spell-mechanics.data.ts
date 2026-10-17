@@ -1300,6 +1300,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       { key: 'gathering' },
       {
         key: 'storm',
+        internal: true,
         zone: {
           rounds: STORM_ROUNDS,
           obscure: 'HEAVY',

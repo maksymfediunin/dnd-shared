@@ -615,6 +615,8 @@ export interface SpellVariant {
   override?: SpellFieldOverride;
   /** Свет варианта («Освящение» — дневной свет). */
   light?: LightSpec;
+  /** Состояние, в которое зона переходит сама, — сотворить им нельзя («Буря возмездия»). */
+  internal?: true;
 }
 
 export function spellMechanic(code: string): SpellMechanic | null {
