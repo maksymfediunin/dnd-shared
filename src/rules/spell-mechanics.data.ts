@@ -1422,6 +1422,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
         opaqueFromOutside: true,
         seals: { attacks: 'IN', spells: 'BOTH' },
         endsIfHolderLeaves: true,
+        fits: { creatures: 9, largest: 'MEDIUM' },
       },
     },
   },

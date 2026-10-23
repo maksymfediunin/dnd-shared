@@ -1068,9 +1068,10 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     /**
      * Сотворение без следствия (волна 5б): заклинатель в поле антимагии,
      * призматическая стена через чьё-то место, телепорт не вырвался из
-     * силовой клетки. Ячейка и действие потрачены.
+     * силовой клетки, купол хижины не вместил стоящих (`OVERFULL`). Ячейка
+     * и действие потрачены.
      */
-    fizzled: z.enum(['ANTIMAGIC', 'OCCUPIED', 'TELEPORT_HELD']).optional(),
+    fizzled: z.enum(['ANTIMAGIC', 'OCCUPIED', 'TELEPORT_HELD', 'OVERFULL']).optional(),
     /** На кого легло следствие заклинания (провалившие спасбросок, задетые атакой). */
     affectedIds: z.array(z.uuid()).max(40).optional(),
     /** Временные хиты («Ложная жизнь») — кому и сколько. */
