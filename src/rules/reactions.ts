@@ -26,8 +26,8 @@ export const REACTION_WINDOW_MS = 30_000;
  */
 export const DIVINE_CHOICE_WINDOW_MS = 5 * 60_000;
 
-/** Заклинания-реакции, которые предлагает окно (остальные — волна 8). */
-export const WINDOW_REACTION_SPELLS = ['shield', 'feather-fall'] as const;
+/** Заклинания-реакции, которые предлагает окно («Контрзаклинание» — волна 8в). */
+export const WINDOW_REACTION_SPELLS = ['shield', 'feather-fall', 'hellish-rebuke'] as const;
 
 /**
  * Ответы не из реестра: атака при отходе есть у каждого, «Щит» — у
@@ -76,6 +76,24 @@ export const BASE_REACTIONS: readonly ReactionFacet[] = [
     economy: 'REACTION',
     who: 'other',
     effect: { castSpell: 'feather-fall' },
+  },
+  // Волна 8б: «Щит» нацеленного «Волшебной стрелой» — до бросков дротиков.
+  {
+    kind: 'reaction',
+    ability: 'SHIELD',
+    event: ['spellTargeted'],
+    economy: 'REACTION',
+    who: 'target',
+    effect: { castSpell: 'shield' },
+  },
+  // «Адское возмездие»: получивший урон — по нанёсшему в 60 футах, которого видит.
+  {
+    kind: 'reaction',
+    ability: 'HELLISH_REBUKE',
+    event: ['damagedBy'],
+    economy: 'REACTION',
+    who: 'target',
+    effect: { castSpell: 'hellish-rebuke' },
   },
 ];
 
@@ -301,6 +319,16 @@ function effectFits(
   }
   if ('castSpell' in effect) {
     if (!m.reactionSpells.includes(effect.castSpell)) return false;
+    // «Адское возмездие» — по существу, нанёсшему урон, в 60 футах и видимому (SRD).
+    if (effect.castSpell === 'hellish-rebuke') {
+      const dealer = e.actorId ? members.get(e.actorId) : undefined;
+      return (
+        dealer !== undefined &&
+        dealer.id !== m.id &&
+        reachDistance(m, dealer) * e.cellSizeFeet <= 60 &&
+        sees(m.id, dealer.id)
+      );
+    }
     // «Пёрышко» — падающий в 60 футах от заклинателя (SRD).
     if (effect.castSpell !== 'feather-fall') return true;
     return e.subjectIds.some((id) => {

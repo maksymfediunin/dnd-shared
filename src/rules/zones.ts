@@ -21,6 +21,12 @@ export interface SceneZone {
   props: ZoneProps;
   /** Круг ячейки сотворения — «Дневной свет» снимает тьму до 3-го. */
   level: number | null;
+  /** Кто разглядел иллюзию (Р7): для них её клетки прозрачны. */
+  discernedBy?: readonly string[];
+  /** Кто был внутри при сотворении («Крошечная хижина» пускает только их). */
+  insiders?: readonly string[];
+  /** Трещины землетрясения — клетки пропасти поверх местности. */
+  fissures?: readonly string[];
 }
 
 const EMPTY: ZoneProps = Object.freeze({});
@@ -45,12 +51,18 @@ export function silencedAt(zones: readonly SceneZone[], placed: Placed): boolean
 
 const overlaps = (a: SceneZone, b: SceneZone) => [...a.cells].some((key) => b.cells.has(key));
 
-/** Какие зоны рассеивает ветер («Порыв ветра» и туман, облака). */
+/**
+ * Какие зоны рассеивает ветер («Порыв ветра» и туман, облака) или
+ * снимает «Уничтожение воды» (только туман, волна 5б).
+ */
 export function dispersedBy(wind: SceneZone, zones: readonly SceneZone[]): string[] {
-  if (!wind.props.disperses) return [];
+  if (!wind.props.disperses && !wind.props.dispelsFog) return [];
   return zones
     .filter(
-      (zone) => zone.id !== wind.id && zone.props.dispersedBy === 'WIND' && overlaps(wind, zone),
+      (zone) =>
+        zone.id !== wind.id &&
+        (wind.props.disperses ? zone.props.dispersedBy === 'WIND' : zone.props.fog === true) &&
+        overlaps(wind, zone),
     )
     .map((zone) => zone.id);
 }

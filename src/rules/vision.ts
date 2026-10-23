@@ -7,7 +7,7 @@ import {
   obstacleCells,
 } from './obstacles.js';
 import type { ZoneProps } from './spell-mechanics.js';
-import { MAP_TERRAIN_RULES, type MapTerrain } from './terrain.js';
+import { effectiveTerrain, MAP_TERRAIN_RULES, type MapTerrain } from './terrain.js';
 
 /**
  * Обзор, свет и укрытие на сетке (план волны 5, §4.1–4.2). Одно правило
@@ -62,9 +62,30 @@ export interface SceneVisionInput {
   obstacles: readonly (ObstaclePlacement & { blocksSight?: boolean })[];
   zones: readonly {
     cells: readonly string[];
-    props: Pick<ZoneProps, 'obscure' | 'magicalDarkness'>;
+    props: Pick<
+      ZoneProps,
+      'obscure' | 'magicalDarkness' | 'wall' | 'barrier' | 'illusion' | 'terrainOverride'
+    >;
+    /** Разглядевшие иллюзию (Р7). */
+    discernedBy?: readonly string[];
+    /** Бывшие внутри при сотворении — для них купол прозрачен. */
+    insiders?: readonly string[];
+    fissures?: readonly string[];
   }[];
   lights: readonly LightSource[];
+}
+
+/**
+ * Клетки, непрозрачные не для всех (волна 5б): иллюзия — для тех, кто её
+ * не разглядел (истинное зрение видит насквозь), купол «Крошечной хижины» —
+ * для тех, кто снаружи.
+ */
+export interface VisionMask {
+  cells: ReadonlySet<string>;
+  /** Для кого прозрачны. */
+  except: ReadonlySet<string>;
+  /** Иллюзия: истинное зрение в своём радиусе её не видит. */
+  illusion: boolean;
 }
 
 export interface SceneVision {
@@ -72,8 +93,19 @@ export interface SceneVision {
   cellSizeFeet: number;
   /** Гасит обзор и свет: стена, высокое препятствие. */
   opaque: ReadonlySet<string>;
-  /** Полное укрытие без заслона обзору (5б — «Силовая стена»); пока пусто. */
+  /** Полное укрытие без заслона обзору: «Силовая стена», лёд. */
   solid: ReadonlySet<string>;
+  /** Укрытие ¾ сквозь клетку без заслона обзору: «Клинковый барьер». */
+  partial: ReadonlySet<string>;
+  /**
+   * Режет области заклинаний: стены карты, высокие препятствия, твёрдые
+   * стены зон и призма (её индиго не пропускает заклинаний). «Огненная
+   * стена» и «Стена из шипов» непрозрачны, но не твёрдые — области сквозь
+   * них проходят (ревью 5б, решение по спорному).
+   */
+  blocksAreas: ReadonlySet<string>;
+  /** Непрозрачное не для всех: иллюзии, купол хижины. */
+  masks: readonly VisionMask[];
   /** Низкое препятствие: укрытие не больше трёх четвертей. */
   low: ReadonlySet<string>;
   /** Сильное заслонение: туман, облака. */
@@ -92,6 +124,11 @@ export interface SerializedVision {
   cellSizeFeet: number;
   opaque: string[];
   solid: string[];
+  /** Нет у снимка до волны 5б. */
+  partial?: string[];
+  /** Нет у снимка до ревью 5б — тогда непрозрачное и сплошное. */
+  blocksAreas?: string[];
+  masks?: { cells: string[]; except: string[]; illusion: boolean }[];
   low: string[];
   heavy: string[];
   lightObscured: string[];
@@ -173,19 +210,27 @@ const cellOfKey = (key: string): Cell => {
  */
 export function sceneVision(input: SceneVisionInput): SceneVision {
   const opaque = new Set<string>();
+  const solid = new Set<string>();
+  const partial = new Set<string>();
+  const blocksAreas = new Set<string>();
+  const masks: VisionMask[] = [];
   const low = new Set<string>();
   const heavy = new Set<string>();
   const lightObscured = new Set<string>();
   const magicalDarkness = new Set<string>();
 
-  for (const [key, kind] of Object.entries(input.terrain ?? {})) {
-    if (MAP_TERRAIN_RULES[kind].blocksSight) opaque.add(key);
+  for (const [key, kind] of Object.entries(effectiveTerrain(input.terrain, input.zones))) {
+    if (MAP_TERRAIN_RULES[kind].blocksSight) {
+      opaque.add(key);
+      blocksAreas.add(key);
+    }
   }
   for (const o of input.obstacles) {
     const cover = o.blocksSight ? 'HIGH' : MAP_OBSTACLE_COVER[o.kind];
     if (cover === 'NONE') continue;
     for (const cell of obstacleCells(o.kind, { x: o.x, y: o.y }, o.scale)) {
       (cover === 'HIGH' ? opaque : low).add(cellKey(cell));
+      if (cover === 'HIGH') blocksAreas.add(cellKey(cell));
     }
   }
   for (const zone of input.zones) {
@@ -194,6 +239,29 @@ export function sceneVision(input: SceneVisionInput): SceneVision {
       if (zone.props.magicalDarkness) magicalDarkness.add(key);
       else if (zone.props.obscure === 'HEAVY') heavy.add(key);
       else if (zone.props.obscure === 'LIGHT') lightObscured.add(key);
+    }
+    const wall = zone.props.wall;
+    if (wall) {
+      for (const key of zone.cells) {
+        if (wall.opaque) opaque.add(key);
+        else if (wall.solid) solid.add(key);
+        else if (wall.cover) partial.add(key);
+        if (wall.solid || wall.blocksMove || wall.prismatic) blocksAreas.add(key);
+      }
+    }
+    if (zone.props.illusion) {
+      masks.push({
+        cells: new Set(zone.cells),
+        except: new Set(zone.discernedBy ?? []),
+        illusion: true,
+      });
+    }
+    if (zone.props.barrier?.opaqueFromOutside) {
+      masks.push({
+        cells: new Set(zone.cells),
+        except: new Set(zone.insiders ?? []),
+        illusion: false,
+      });
     }
   }
 
@@ -233,7 +301,10 @@ export function sceneVision(input: SceneVisionInput): SceneVision {
     grid: input.grid,
     cellSizeFeet: input.cellSizeFeet,
     opaque,
-    solid: new Set(),
+    solid,
+    partial,
+    blocksAreas,
+    masks,
     low,
     heavy,
     lightObscured,
@@ -248,6 +319,13 @@ export function serializeVision(v: SceneVision): SerializedVision {
     cellSizeFeet: v.cellSizeFeet,
     opaque: [...v.opaque],
     solid: [...v.solid],
+    partial: [...v.partial],
+    blocksAreas: [...v.blocksAreas],
+    masks: v.masks.map((m) => ({
+      cells: [...m.cells],
+      except: [...m.except],
+      illusion: m.illusion,
+    })),
     low: [...v.low],
     heavy: [...v.heavy],
     lightObscured: [...v.lightObscured],
@@ -262,6 +340,13 @@ export function deserializeVision(s: SerializedVision): SceneVision {
     cellSizeFeet: s.cellSizeFeet,
     opaque: new Set(s.opaque),
     solid: new Set(s.solid),
+    partial: new Set(s.partial ?? []),
+    blocksAreas: new Set(s.blocksAreas ?? [...s.opaque, ...s.solid]),
+    masks: (s.masks ?? []).map((m) => ({
+      cells: new Set(m.cells),
+      except: new Set(m.except),
+      illusion: m.illusion,
+    })),
     low: new Set(s.low),
     heavy: new Set(s.heavy),
     lightObscured: new Set(s.lightObscured),
@@ -272,6 +357,8 @@ export function deserializeVision(s: SerializedVision): SceneVision {
 
 /** Смотрящий: где стоит, на какой высоте (в клетках), чем видит, ослеплён ли. */
 export interface Looker extends Placed {
+  /** Кто смотрит — для иллюзий и купола хижины (волна 5б); нет — маски непрозрачны. */
+  id?: string;
   z?: number;
   senses: Senses;
   blinded: boolean;
@@ -313,6 +400,27 @@ export function hasLineOfSight(a: Placed, b: Placed, opaque: ReadonlySet<string>
   return from.some((p) => to.some((q) => segmentClear(p, q, opaque)));
 }
 
+/**
+ * Непрозрачное для этого смотрящего: общее плюс маски, кроме тех, что
+ * прозрачны для него. Иллюзию в своём радиусе пробивает истинное зрение
+ * (ponytail: радиус — до цели, а не до самой иллюзии; иллюзия всегда ближе).
+ */
+function masksFor(viewer: Looker, feet: number, v: SceneVision): VisionMask[] {
+  return (v.masks ?? []).filter(
+    (m) =>
+      !(viewer.id !== undefined && m.except.has(viewer.id)) &&
+      !(m.illusion && viewer.senses.truesight >= feet && viewer.senses.truesight > 0),
+  );
+}
+
+export function opaqueFor(viewer: Looker, feet: number, v: SceneVision): ReadonlySet<string> {
+  const masks = masksFor(viewer, feet, v);
+  if (masks.length === 0) return v.opaque;
+  const out = new Set(v.opaque);
+  for (const m of masks) for (const key of m.cells) out.add(key);
+  return out;
+}
+
 /** Пробивает ли смотрящий магическую тьму на этом расстоянии. */
 const piercesDarkness = (senses: Senses, feet: number) =>
   senses.devilsSight >= feet || senses.truesight >= feet;
@@ -346,9 +454,23 @@ export function sightOf(
   opts: { hiddenFromViewer?: boolean } = {},
 ): Sight {
   const feet = feetBetween(viewer, target, v.cellSizeFeet);
-  const line = hasLineOfSight(viewer, target, v.opaque);
-  if (viewer.senses.blindsight > 0 && viewer.senses.blindsight >= feet && line) return 'CLEAR';
+  // Слепое зрение иллюзией и куполом не обманешь — ему нужна только настоящая линия.
+  if (
+    viewer.senses.blindsight > 0 &&
+    viewer.senses.blindsight >= feet &&
+    hasLineOfSight(viewer, target, v.opaque)
+  ) {
+    return 'CLEAR';
+  }
+  const line = hasLineOfSight(viewer, target, opaqueFor(viewer, feet, v));
   if (viewer.blinded || !line) return 'NONE';
+  // Стоит целиком внутри маски, а смотрящий снаружи: ящик-иллюзия прячет
+  // того, кто в нём, купол — сидящих под ним (касание угла линию не рвёт).
+  const inside = (p: Placed, cells: ReadonlySet<string>) =>
+    cellsOf(p, footprint(p.size)).every((cell) => cells.has(cellKey(cell)));
+  if (masksFor(viewer, feet, v).some((m) => inside(target, m.cells) && !inside(viewer, m.cells))) {
+    return 'NONE';
+  }
   const trueSees = viewer.senses.truesight >= feet;
   if (target.invisible && !target.revealed && !viewer.senses.seeInvisible && !trueSees) {
     return 'NONE';
@@ -399,11 +521,14 @@ export function coverOf(
 ): Cover {
   const hard = new Set([...v.opaque, ...v.solid]);
   const lowCells = opts.aloft ? new Set<string>() : v.low;
+  const partialCells = v.partial ?? new Set<string>();
   const bodies = new Set<string>();
   for (const c of creatures) {
     for (const cell of cellsOf(c, footprint(c.size))) bodies.add(cellKey(cell));
   }
-  if (hard.size === 0 && lowCells.size === 0 && bodies.size === 0) return 'NONE';
+  if (hard.size === 0 && lowCells.size === 0 && partialCells.size === 0 && bodies.size === 0) {
+    return 'NONE';
+  }
 
   const origins: Point[] =
     'point' in from
@@ -416,15 +541,19 @@ export function coverOf(
     for (const cell of cellsOf(target, footprint(target.size))) {
       let byHard = 0;
       let byLow = 0;
+      let byPartial = 0;
       let byBody = 0;
       for (const corner of squareCorners({ x: cell.x, y: cell.y, size: 'MEDIUM' })) {
         if (!segmentClear(origin, corner, hard)) byHard += 1;
+        else if (!segmentClear(origin, corner, partialCells)) byPartial += 1;
         else if (!segmentClear(origin, corner, lowCells)) byLow += 1;
         else if (!segmentClear(origin, corner, bodies)) byBody += 1;
       }
-      const blocked = byHard + byLow + byBody;
+      const blocked = byHard + byLow + byPartial + byBody;
       let rank = byHard === 4 ? 3 : blocked >= 3 ? 2 : blocked >= 1 ? 1 : 0;
-      if (byHard === 0 && byLow === 0) rank = Math.min(rank, 1);
+      if (byHard === 0 && byLow === 0 && byPartial === 0) rank = Math.min(rank, 1);
+      // Стена клинков даёт ¾ (её текст), сколько бы линий она ни перекрыла.
+      if (byPartial > 0 && rank < 3) rank = 2;
       best = Math.min(best, rank);
       if (best === 0) return 'NONE';
     }

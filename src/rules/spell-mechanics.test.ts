@@ -202,7 +202,10 @@ describe('механика заклинаний', () => {
         bearer: m.bearer,
         conditions: m.conditions,
         modifiers: m.modifiers,
-        variants: m.variants,
+        // Вариант стены (панели или купол, волна 5б) следствий на фишку не несёт.
+        variants: m.variants?.filter((v) => v.conditions || v.modifiers).length
+          ? m.variants
+          : undefined,
       };
       expect(
         Object.fromEntries(Object.entries(clash).filter(([, value]) => value !== undefined)),
@@ -270,8 +273,9 @@ describe('пустые записи', () => {
   });
 
   it('волна 5: у тумана, «Тьмы» и облака — только зона, у трёх «видимых» — только seen', () => {
+    // Волна 5б: туман — `fog`, его снимает «Уничтожение воды».
     expect(SPELL_MECHANICS['fog-cloud']).toEqual({
-      zone: { obscure: 'HEAVY', dispersedBy: 'WIND' },
+      zone: { obscure: 'HEAVY', dispersedBy: 'WIND', fog: true },
     });
     expect(SPELL_MECHANICS.darkness).toEqual({
       zone: { obscure: 'HEAVY', magicalDarkness: true },

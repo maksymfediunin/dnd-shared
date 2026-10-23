@@ -639,6 +639,14 @@ export function grantedSpells(h: MechanicsHolder): { code: string; facet: SpellG
   );
 }
 
+/**
+ * Иммунитет к болезням («Божественное здоровье», «Чистота тела»): болезнь в
+ * движке — эффект с меткой `disease` («Зараза», «Вред», р. 19 плана w8).
+ */
+export function immuneToDisease(h: MechanicsHolder): boolean {
+  return facetsOf(h).some(({ facet }) => facet.kind === 'defense' && facet.disease === true);
+}
+
 /** Действия короткого отдыха носителя (восстановление ячеек). */
 export function restActions(h: MechanicsHolder): { code: string; facet: RestActionFacet }[] {
   return facetsOf(h).flatMap(({ code, facet }) =>

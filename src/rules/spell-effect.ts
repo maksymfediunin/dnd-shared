@@ -1,5 +1,5 @@
 import type { SpellUnresolvedReason } from '../enums/combat.js';
-import { spellMechanic, splitDamageByType, withSpellOverride } from './spell-mechanics.js';
+import { spellMechanicFor, splitDamageByType, withSpellOverride } from './spell-mechanics.js';
 import { type DiceByLevel, damageDiceFor, healDiceFor, parseSpellDice } from './spells.js';
 
 /**
@@ -21,6 +21,8 @@ export interface SpellResolutionFields {
   damageAtSlotLevel: DiceByLevel | null;
   damageAtLevel: DiceByLevel | null;
   healAtSlotLevel: DiceByLevel | null;
+  /** Выбранный вариант: у него свои поля SRD (вид урона глифа и «Запрета», волна 5б). */
+  variant?: string | null;
 }
 
 /**
@@ -71,7 +73,9 @@ export function spellDamagePlan(
 
   if (!notation) return { kind: 'NONE' };
 
-  const damageTypes = spell.code ? spellMechanic(spell.code)?.override?.damageTypes : undefined;
+  const damageTypes = spell.code
+    ? spellMechanicFor(spell.code, spell.variant)?.override?.damageTypes
+    : undefined;
   if (damageTypes) {
     const parts = splitDamageByType(notation, damageTypes);
     if (!parts) return { kind: 'UNRESOLVED', reason: 'UNPARSED_DICE' };
