@@ -302,6 +302,8 @@ export interface ZoneProps {
     types: readonly string[];
     conditions: readonly ConditionCode[];
     incomingDisadvantage?: true;
+    /** Вошедшего снимает насовсем, а не только пока он внутри («Освящение»). */
+    cures?: true;
   }[];
   /** Зрительная иллюзия (этап O, Р7): заслоняет обзор неразоблачившим. */
   illusion?: { physicalReveals?: true };

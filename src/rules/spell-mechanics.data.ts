@@ -15,7 +15,8 @@ const CHARM_FEAR: ConditionCode[] = ['charmed', 'frightened'];
 
 const HALLOW_ZONE: ZoneProps = {
   barrier: { crossing: 'IN', only: OUTSIDER_TYPES },
-  guards: [{ types: OUTSIDER_TYPES, conditions: CHARM_FEAR }],
+  // «No longer charmed, frightened upon entering» — снятие насовсем.
+  guards: [{ types: OUTSIDER_TYPES, conditions: CHARM_FEAR, cures: true }],
 };
 
 /** Тип круга — и прямой, и обращённый (держит внутри). Обращённый защиты снаружи не даёт — ponytail. */
@@ -781,7 +782,9 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   hallow: {
     // Языки, вечный покой — вне боя; защита и уязвимость к энергии — с выбором вида, не сделано.
-    override: { saveAbility: 'charisma' },
+    // Харизма — только против страха: прочие связанные эффекты спасброска не просят,
+    // и при сотворении никто не бросает впустую.
+    override: { saveAbility: null },
     zone: HALLOW_ZONE,
     variants: [
       {
@@ -793,6 +796,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       {
         key: 'fear',
         conditions: ['frightened'],
+        override: { saveAbility: 'charisma' },
         zone: { on: ['ENTER', 'START'], conditions: ['frightened'] },
       },
       { key: 'silence', zone: { silence: true } },
