@@ -640,11 +640,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       },
       damageType: 'radiant',
     },
-    zone: { on: ['ENTER', 'START'], noSave: true, noTeleport: {} },
+    zone: { on: ['ENTER', 'START'], noSave: true, noTeleport: { direction: 'IN' } },
     variants: FORBIDDANCE_VARIANTS,
   },
   forcecage: {
-    zone: { barrier: { crossing: 'BOTH' }, noTeleport: { save: 'charisma' } },
+    zone: { barrier: { crossing: 'BOTH' }, noTeleport: { direction: 'OUT', save: 'charisma' } },
     variants: [
       { key: 'cage' },
       {
