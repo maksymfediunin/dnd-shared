@@ -97,6 +97,13 @@ export interface SceneVision {
   solid: ReadonlySet<string>;
   /** Укрытие ¾ сквозь клетку без заслона обзору: «Клинковый барьер». */
   partial: ReadonlySet<string>;
+  /**
+   * Режет области заклинаний: стены карты, высокие препятствия, твёрдые
+   * стены зон и призма (её индиго не пропускает заклинаний). «Огненная
+   * стена» и «Стена из шипов» непрозрачны, но не твёрдые — области сквозь
+   * них проходят (ревью 5б, решение по спорному).
+   */
+  blocksAreas: ReadonlySet<string>;
   /** Непрозрачное не для всех: иллюзии, купол хижины. */
   masks: readonly VisionMask[];
   /** Низкое препятствие: укрытие не больше трёх четвертей. */
@@ -119,6 +126,8 @@ export interface SerializedVision {
   solid: string[];
   /** Нет у снимка до волны 5б. */
   partial?: string[];
+  /** Нет у снимка до ревью 5б — тогда непрозрачное и сплошное. */
+  blocksAreas?: string[];
   masks?: { cells: string[]; except: string[]; illusion: boolean }[];
   low: string[];
   heavy: string[];
@@ -203,6 +212,7 @@ export function sceneVision(input: SceneVisionInput): SceneVision {
   const opaque = new Set<string>();
   const solid = new Set<string>();
   const partial = new Set<string>();
+  const blocksAreas = new Set<string>();
   const masks: VisionMask[] = [];
   const low = new Set<string>();
   const heavy = new Set<string>();
@@ -210,13 +220,17 @@ export function sceneVision(input: SceneVisionInput): SceneVision {
   const magicalDarkness = new Set<string>();
 
   for (const [key, kind] of Object.entries(effectiveTerrain(input.terrain, input.zones))) {
-    if (MAP_TERRAIN_RULES[kind].blocksSight) opaque.add(key);
+    if (MAP_TERRAIN_RULES[kind].blocksSight) {
+      opaque.add(key);
+      blocksAreas.add(key);
+    }
   }
   for (const o of input.obstacles) {
     const cover = o.blocksSight ? 'HIGH' : MAP_OBSTACLE_COVER[o.kind];
     if (cover === 'NONE') continue;
     for (const cell of obstacleCells(o.kind, { x: o.x, y: o.y }, o.scale)) {
       (cover === 'HIGH' ? opaque : low).add(cellKey(cell));
+      if (cover === 'HIGH') blocksAreas.add(cellKey(cell));
     }
   }
   for (const zone of input.zones) {
@@ -232,6 +246,7 @@ export function sceneVision(input: SceneVisionInput): SceneVision {
         if (wall.opaque) opaque.add(key);
         else if (wall.solid) solid.add(key);
         else if (wall.cover) partial.add(key);
+        if (wall.solid || wall.blocksMove || wall.prismatic) blocksAreas.add(key);
       }
     }
     if (zone.props.illusion) {
@@ -288,6 +303,7 @@ export function sceneVision(input: SceneVisionInput): SceneVision {
     opaque,
     solid,
     partial,
+    blocksAreas,
     masks,
     low,
     heavy,
@@ -304,6 +320,7 @@ export function serializeVision(v: SceneVision): SerializedVision {
     opaque: [...v.opaque],
     solid: [...v.solid],
     partial: [...v.partial],
+    blocksAreas: [...v.blocksAreas],
     masks: v.masks.map((m) => ({
       cells: [...m.cells],
       except: [...m.except],
@@ -324,6 +341,7 @@ export function deserializeVision(s: SerializedVision): SceneVision {
     opaque: new Set(s.opaque),
     solid: new Set(s.solid),
     partial: new Set(s.partial ?? []),
+    blocksAreas: new Set(s.blocksAreas ?? [...s.opaque, ...s.solid]),
     masks: (s.masks ?? []).map((m) => ({
       cells: new Set(m.cells),
       except: new Set(m.except),

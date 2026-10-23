@@ -145,6 +145,19 @@ describe('стены, иллюзии и купол в обзоре', () => {
     expect(coverOf(looker(2, 5), target(8, 5), force, [])).toBe('TOTAL');
   });
 
+  it('области режут твёрдые стены и призму, но не огонь и шипы', () => {
+    const fire = vision([{ cells: column(5), props: { wall: { lengthFeet: 60, opaque: true } } }]);
+    expect(fire.blocksAreas.has('5:5')).toBe(false);
+    const stone = vision([
+      { cells: column(5), props: { wall: { lengthFeet: 100, opaque: true, blocksMove: true } } },
+    ]);
+    expect(stone.blocksAreas.has('5:5')).toBe(true);
+    const prism = vision([
+      { cells: column(5), props: { wall: { lengthFeet: 90, opaque: true, prismatic: true } } },
+    ]);
+    expect(prism.blocksAreas.has('5:5')).toBe(true);
+  });
+
   it('стена клинков — укрытие ¾', () => {
     const blades = vision([
       { cells: column(5), props: { wall: { lengthFeet: 100, cover: 'THREE_QUARTERS' } } },
