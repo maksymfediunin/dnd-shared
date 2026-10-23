@@ -1118,6 +1118,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     seen: 'POINT',
     light: { bright: 100, dim: 100, on: 'ZONE' },
     zone: {
+      beyondAntimagic: true,
       on: ['ENTER', 'START'],
       noSave: true,
       wall: { lengthFeet: 90, opaque: true, prismatic: true },
@@ -1513,6 +1514,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     point: true,
     // Панели 10×20 толщиной 3 дюйма и опоры пролёта — не сделано: панели 10×10.
     zone: {
+      beyondAntimagic: true,
       wall: {
         lengthFeet: 100,
         opaque: true,
