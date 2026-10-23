@@ -646,7 +646,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       },
       damageType: 'radiant',
     },
-    zone: { on: ['ENTER', 'START'], noSave: true, noTeleport: { direction: 'IN' } },
+    // Пол до 30 футов вверх: летящий выше «Запрет» не задевает.
+    zone: {
+      on: ['ENTER', 'START'],
+      noSave: true,
+      noTeleport: { direction: 'IN' },
+      heightFeet: 30,
+    },
     variants: FORBIDDANCE_VARIANTS,
   },
   forcecage: {
@@ -1138,6 +1144,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     light: { bright: 100, dim: 100, on: 'ZONE' },
     zone: {
       beyondAntimagic: true,
+      // Стена в 30 футов высотой: летящий выше пролетает над ней.
+      heightFeet: 30,
       on: ['ENTER', 'START'],
       noSave: true,
       wall: { lengthFeet: 90, opaque: true, prismatic: true },
