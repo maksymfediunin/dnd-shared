@@ -452,6 +452,8 @@ export interface SpellMechanic {
    * заклинание (глухота «Бури возмездия» — 5 минут).
    */
   conditionRounds?: number;
+  /** С ячейки этого круга — бессрочно и без концентрации («Большой образ» — с 6-го). */
+  permanentFromSlot?: number;
   modifiers?: SpellModifiers;
   /** Эффект ложится на заклинателя, а не на цель («Меткий удар»). */
   bearer?: 'CASTER';

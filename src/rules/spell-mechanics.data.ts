@@ -990,6 +990,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'major-image': {
     seen: 'POINT',
     point: true,
+    permanentFromSlot: 6,
     override: { area: { shape: 'CUBE', size: 20 } },
     zone: {
       illusion: { physicalReveals: true },
