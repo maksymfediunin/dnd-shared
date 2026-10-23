@@ -918,7 +918,9 @@ export function hasSpellEffect(mechanic: SpellMechanic | null): boolean {
       mechanic.endsOnDamage !== undefined ||
       // Волна 8б: срабатывания, счёт спасбросков, хиты каждый ход, метки.
       (mechanic.trigger?.length ?? 0) > 0 ||
-      mechanic.saveTrack !== undefined ||
+      // Счёт спасбросков зоны (индиго «Призматической стены») ложится на
+      // задетого её слоем, а не на цель сотворения.
+      (mechanic.saveTrack !== undefined && mechanic.zone === undefined) ||
       mechanic.healEachTurn !== undefined ||
       (mechanic.effectTags?.length ?? 0) > 0 ||
       // Свет на носителе и подсветка невидимого («Свет» на щите, «Огонь фей»).
