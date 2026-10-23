@@ -998,12 +998,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'private-sanctum': { outOfCombat: 'Охрана помещения на сутки — разведка и защита.' },
   // Пламя в руке светит, пока его не бросят: бросок — атака, и заклинание
-  // кончается. Бросить можно и сразу, сотворением по цели.
+  // кончается. Бросить можно сразу, сотворением по цели, или «as an action
+  // on a later turn» — не в ход сотворения (ревью 8б, М4).
   'produce-flame': {
     override: { range: '30 feet' },
     bearer: 'CASTER',
     light: { bright: 10, dim: 10, on: 'BEARER' },
-    followUps: [{ kind: 'HURL', economy: 'ACTION', endsSpell: true }],
+    followUps: [{ kind: 'HURL', economy: 'ACTION', endsSpell: true, laterTurns: true }],
   },
   'programmed-illusion': {
     outOfCombat:
