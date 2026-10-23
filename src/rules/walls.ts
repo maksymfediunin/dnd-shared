@@ -94,7 +94,29 @@ export function wallCells(
   if (points.length === 0) return null;
   const cells = polylineCells(points);
   if (cells.length * cellSizeFeet > spec.lengthFeet) return null;
-  return cells.filter((c) => fitsInGrid(c, 1, grid));
+  return withJoints(cells).filter((c) => fitsInGrid(c, 1, grid));
+}
+
+/**
+ * Стык диагонали (ревью 5б, п. 5): две клетки стены, касающиеся углом,
+ * пропускали бы шаг наискось и взгляд в угол — сетка и обзор диагональ
+ * мимо двух угловых клеток пропускают. Между ними встаёт третья клетка,
+ * и стена связна по граням. Длину стыки не тратят — диагональ на сетке
+ * стоит как прямая. ponytail: секции режутся по клеткам со стыками, на
+ * диагонали их чуть больше.
+ */
+function withJoints(cells: readonly Cell[]): Cell[] {
+  const out: Cell[] = [];
+  const seen = new Set(cells.map(cellKey));
+  for (const cell of cells) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(cell.x - last.x) === 1 && Math.abs(cell.y - last.y) === 1) {
+      const joint = { x: cell.x, y: last.y };
+      if (!seen.has(cellKey(joint))) out.push(joint);
+    }
+    out.push(cell);
+  }
+  return out;
 }
 
 /** Секции стены: подряд по `feet` футов; хиты — на секцию. */

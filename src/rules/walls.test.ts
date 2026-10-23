@@ -69,6 +69,28 @@ describe('геометрия стен (волна 5б, этап M)', () => {
     ).toHaveLength(12);
   });
 
+  it('диагональ стены связна по граням: стык не тратит длины; сквозь угол не пройти и не увидеть', () => {
+    const diagonal = {
+      cells: [
+        { x: 3, y: 3 },
+        { x: 8, y: 8 },
+      ],
+    };
+    const cells = wallCells({ lengthFeet: 30 }, diagonal, 5, grid);
+    expect(cells).toHaveLength(11);
+    const wall = keys(cells ?? []);
+    expect(wall).toContain('4:3');
+    // Над диагональю (6, 4), под ней (4, 6): наискось через угол — два шага.
+    const stone = move({
+      zones: [{ cells: wall, props: { wall: { lengthFeet: 30, blocksMove: true } } }],
+      mover: { id: 'm', x: 6, y: 4, size: 'MEDIUM', side: 'PARTY' },
+    });
+    const near = reachableCells({ from: { x: 6, y: 4 }, span: 1, grid, ...stone, maxSteps: 3 });
+    expect(near.has('4:6')).toBe(false);
+    const fire = vision([{ cells: wall, props: { wall: { lengthFeet: 30, opaque: true } } }]);
+    expect(sightOf(looker(6, 4), target(4, 6), fire)).toBe('NONE');
+  });
+
   it('секции по 10 футов — по две клетки, хиты на секцию', () => {
     const sections = wallSections(['0:0', '1:0', '2:0'], { feet: 10, ac: 12, hp: 30 }, 5);
     expect(sections).toEqual([
