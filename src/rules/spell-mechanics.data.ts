@@ -338,18 +338,32 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     // «Перенаправить поток» — вне перечня (Р10): течение сцена не моделирует.
     zone: {},
     variants: [
+      // Кости и спасбросок SRD — водоворота; расступиться и затопить никого не бьют.
       {
         key: 'part',
+        override: { saveAbility: null, damage: false },
         zone: { terrainOverride: { from: ['DEEP_WATER', 'SHALLOW_WATER'], to: null } },
       },
-      { key: 'flood', zone: { terrainOverride: { from: ['SHALLOW_WATER'], to: 'DEEP_WATER' } } },
+      {
+        key: 'flood',
+        override: { saveAbility: null, damage: false },
+        zone: { terrainOverride: { from: ['SHALLOW_WATER'], to: 'DEEP_WATER' } },
+      },
+      // Воронка — 50 футов поверху в центре области и только в глубокой воде.
       {
         key: 'whirlpool',
         conditions: ['restrained'],
+        override: { area: { shape: 'CYLINDER', size: 25 } },
         zone: {
+          inTerrain: ['DEEP_WATER'],
           on: ['ENTER', 'START'],
           conditions: ['restrained'],
-          escape: { checks: ['strength'], economy: 'ACTION', disadvantage: true },
+          escape: {
+            checks: ['strength'],
+            economy: 'ACTION',
+            skill: 'athletics',
+            disadvantage: true,
+          },
         },
       },
     ],
