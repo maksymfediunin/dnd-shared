@@ -1225,6 +1225,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'prismatic-wall': {
     seen: 'POINT',
     light: { bright: 100, dim: 100, on: 'ZONE' },
+    // Индиго: опутан и Телосложение в конце каждого своего хода — три успеха
+    // освобождают, три провала — окаменел насовсем (эффект счёта без срока).
+    saveTrack: {
+      ability: 'constitution',
+      successes: 3,
+      failures: 3,
+      onFailures: { conditions: ['petrified'] },
+    },
     zone: {
       beyondAntimagic: true,
       // Стена в 30 футов высотой: летящий выше пролетает над ней.
