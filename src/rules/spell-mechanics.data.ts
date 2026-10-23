@@ -524,7 +524,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     light: { bright: 10, dim: 10, on: 'BEARER' },
     followUps: [{ kind: 'REPEAT_ATTACK', economy: 'ACTION' }],
   },
-  'flame-strike': { override: { damageTypes: ['fire', 'radiant'] } },
+  // Справочник SRD API отдаёт размером цилиндра высоту (40), а буква —
+  // «10-foot-radius, 40-foot-high cylinder»: столб накрывал всё в 40 футах.
+  'flame-strike': {
+    override: { damageTypes: ['fire', 'radiant'], area: { shape: 'CYLINDER', size: 10 } },
+  },
   'flaming-sphere': {
     override: {
       saveAbility: 'dexterity',
