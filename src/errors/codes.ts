@@ -162,6 +162,8 @@ export const ERROR_CODES = {
   POOL_EXCEEDED: 'POOL_EXCEEDED',
   /** В ярости не колдуют. */
   CANNOT_CAST_WHILE_RAGING: 'CANNOT_CAST_WHILE_RAGING',
+  /** Колдовать не может вовсе («Слабоумие»). */
+  CANNOT_CAST: 'CANNOT_CAST',
   /** Метамагия — одна на заклинание (кроме усиленной). */
   ONE_METAMAGIC_PER_SPELL: 'ONE_METAMAGIC_PER_SPELL',
   /** Метамагия к этому заклинанию не подходит. */

@@ -24,6 +24,7 @@ import { localeSchema } from '../enums/locale.js';
 import { MAP_MAX_GRID } from '../enums/map.js';
 import { spellAreaShapeSchema, spellSlotLevelSchema } from '../enums/spells.js';
 import { CHOSEN_ATTACK_VARIANTS } from '../rules/monster-actions.js';
+import { FOLLOW_UP_KINDS } from '../rules/spell-mechanics.js';
 
 /**
  * Бросок инициативы. Пустое тело — «бросаю за себя»; ведущий может
@@ -212,10 +213,24 @@ export const castInputSchema = z
       .max(20)
       .optional(),
     /**
-     * Повтор действием того, что заклинание уже дало («Огненный клинок»
-     * — атака клинком): не сотворение, ячейки и концентрации не трогает.
+     * Повтор того, что заклинание уже дало («Огненный клинок» — атака
+     * клинком): не сотворение, ячейки и концентрации не трогает. Вид —
+     * `followUpKind`; старое `followUp: true` — первый вид заклинания
+     * (вкладки до волны 8б).
      */
     followUp: z.boolean().optional(),
+    followUpKind: z.enum(FOLLOW_UP_KINDS).optional(),
+    /**
+     * Что снять одним на выбор (волна 8б): состояние, `tag:<метка>` или
+     * `maxHpReduction`. Старое `removeCondition` — то же для состояния.
+     */
+    removeOption: z.string().trim().min(1).max(32).optional(),
+    /**
+     * Клетка фишки заклинания, когда целью названо существо рядом с ней
+     * («Духовное оружие» встаёт сюда и бьёт цель в 5 футах; повтор —
+     * сдвиг сюда). Не прицел: прицел — цель атаки.
+     */
+    tokenCell: targetCellSchema.optional(),
     /**
      * Метамагия и прочее, что чародей доплачивает очками к сотворению.
      * Годность и одну метамагию на заклинание проверяет служба.
@@ -235,9 +250,14 @@ export const castInputSchema = z
     override: z.boolean().optional(),
   })
   .refine(
-    (v) =>
-      [v.targetId, v.cell, v.targetIds, v.destination, v.cells].filter((aim) => aim !== undefined)
-        .length === 1,
+    (v) => {
+      const aims = [v.targetId, v.cell, v.targetIds, v.destination, v.cells].filter(
+        (aim) => aim !== undefined,
+      ).length;
+      // Повтор без прицела — взрыв бусины, новый жар того же металла.
+      const repeat = v.followUp === true || v.followUpKind !== undefined;
+      return aims === 1 || (repeat && aims === 0);
+    },
     {
       path: ['targetId'],
       message: 'Заклинание бьёт либо по фишке, либо по фишкам, либо по клетке',
@@ -316,9 +336,8 @@ export type CombatAbility = (typeof COMBAT_ABILITIES)[number];
 
 /**
  * На что открывается окно реакции (разбор умений §1.1): до броска,
- * бросок, исход, урон, после, движение. Событие волны 8
- * (`castDeclared`, `damagedBy`, `readyTrigger`) заведёт волна 8 вместе
- * с первым читателем.
+ * бросок, исход, урон, после, движение. События волны 8в
+ * (`castDeclared`, `readyTrigger`) заведёт она вместе с первым читателем.
  */
 export const WINDOW_EVENTS = [
   'attackDeclared',
@@ -337,6 +356,10 @@ export const WINDOW_EVENTS = [
   'falling',
   /** Божественное вмешательство удалось — ведущий выбирает заклинание (план волны 8, р. 24). */
   'divineIntervention',
+  /** Получил урон от существа (волна 8б): «Адское возмездие». */
+  'damagedBy',
+  /** Нацелен «Волшебной стрелой» до бросков дротиков (волна 8б): «Щит». */
+  'spellTargeted',
 ] as const;
 export type WindowEvent = (typeof WINDOW_EVENTS)[number];
 
@@ -364,6 +387,8 @@ export const REACTION_ABILITIES = [
   'SLOW_FALL',
   /** Выбор ведущего во вмешательстве: заклинание жреца или домена. */
   'DIVINE_CHOICE',
+  /** «Адское возмездие» по нанёсшему урон (волна 8б). */
+  'HELLISH_REBUKE',
 ] as const;
 export type ReactionAbility = (typeof REACTION_ABILITIES)[number];
 
@@ -500,6 +525,19 @@ export const availableActionSchema = z.discriminatedUnion('kind', [
     exclusive: z.boolean(),
     available: z.boolean(),
     reason: z.enum(ACTION_UNAVAILABLE_REASONS).nullable(),
+  }),
+  /**
+   * Повтор держащегося заклинания (волна 8б, р. 2): удар клинком, бросок
+   * пламени, новая молния, сдвиг и удар оружия. Ввод: `CREATURE` — цель,
+   * `AREA` — точка (`rangeFeet` — дальность), `NONE` — без прицела;
+   * у фишки — клетка сдвига (`rangeFeet`) и цель рядом с ней.
+   */
+  z.object({
+    kind: z.literal('FOLLOW_UP'),
+    spellCode: z.string().min(1).max(64),
+    followUpKind: z.enum(FOLLOW_UP_KINDS),
+    ...availability,
+    input: actionInputSchema,
   }),
   /**
    * Действие монстра (волна 7а): дыхание, «Frightful Presence», легендарные.
@@ -881,6 +919,10 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     openHand: z.boolean().optional(),
     /** Усиленное заклинание: сколько костей урона перебросить. */
     empoweredDice: z.number().int().min(1).max(10).optional(),
+    /** Урон потом при попадании — в конце следующего хода цели («Кислотная стрела»). */
+    delayedDamage: z
+      .object({ dice: z.string().min(1).max(32), type: z.string().min(1).max(40) })
+      .optional(),
     /**
      * Источник урона для оговорок защиты (план волны 7, р. 13): оружие
      * серебрёное, адамантиновое; магичность — `magicalWeapon` (волна 8а).
@@ -965,8 +1007,15 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     results: z.array(z.number().int().min(1).max(100)).max(20),
     amount: z.number().int().min(0),
     damageType: z.string().min(1).max(40),
-    /** Чем нанесён урон, если не атакой и не заклинанием: падением (волна 5). */
-    cause: z.enum(['FALL']).optional(),
+    /**
+     * Чем нанесён урон, если не атакой и не заклинанием при сотворении:
+     * падением (волна 5); отложенным уроном, оберегом, щитом, аурой (8б).
+     */
+    cause: z.enum(['FALL', 'DELAYED', 'WARDING_BOND', 'TRIGGER', 'DETONATE']).optional(),
+    /** Прах («Распад»): мёртв сразу, без спасбросков от смерти. */
+    dust: z.literal(true).optional(),
+    /** «Оберег от смерти»: вместо нуля — 1 хит, оберег снят. */
+    deathWarded: z.literal(true).optional(),
     /** Кости сверху от умений — подписать строку журнала. */
     sneakAttackDice: z.number().int().min(1).max(20).optional(),
     smiteDice: z.number().int().min(1).max(20).optional(),
@@ -1104,6 +1153,26 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     variant: z.string().min(1).max(32).optional(),
     /** Повтор действием («Огненный клинок» — удар клинком), не сотворение: ячейки нет. */
     followUp: z.boolean().optional(),
+    /** Вид повтора (волна 8б). */
+    followUpKind: z.enum(FOLLOW_UP_KINDS).optional(),
+    /** Эффекты, снятые по метке или как снижение максимума хитов (волна 8б). */
+    removedEffects: z
+      .array(
+        z.object({
+          participantId: z.uuid(),
+          spellCode: z.string().min(1).max(64),
+          /** Какой эффект снят — сверке симулятора (I14) счёта мало. */
+          effectId: z.uuid().optional(),
+        }),
+      )
+      .max(40)
+      .optional(),
+    /** Мгновенная смерть отменена «Оберегом от смерти». */
+    deathWarded: z.array(z.uuid()).max(40).optional(),
+    /** «Раскалённый металл»: державший уронил оружие (иначе — помеха). */
+    dropped: z.array(z.uuid()).max(40).optional(),
+    /** Болезнь не легла: иммунитет («Божественное здоровье»); урон — прошёл. */
+    diseaseImmune: z.array(z.uuid()).max(40).optional(),
     /**
      * На ком заклинание не подействовало без броска: «Дружба с
      * животными» на зверя с Интеллектом 4 и выше — ячейка потрачена.
@@ -1156,6 +1225,13 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
       repeat: z.boolean().optional(),
       /** Спасбросок от урона по носителю («Подчинение личности»). */
       onDamage: z.boolean().optional(),
+      /** Счёт спасбросков заклинания после этого броска («Превращение плоти в камень»). */
+      track: z
+        .object({
+          successes: z.number().int().min(0).max(9),
+          failures: z.number().int().min(0).max(9),
+        })
+        .optional(),
       /** Сработала зона заклинания: вошёл, начал или кончил в ней ход; таран сдвинутой зоны. */
       trigger: z.enum(['ENTER', 'START', 'END', 'MOVE', 'CASTER_TURN_END']).optional(),
       /** Заклинатель, чья это сложность, — если не он сейчас ходит («Святилище»). */

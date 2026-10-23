@@ -91,6 +91,9 @@ export const CONTINUATION_OPS = [
   'FALL',
   // Хук после операции (ревью 5а, В2): его сбой — строкой, а не молча в лог.
   'AFTER_OP',
+  // Волна 8б: взрыв отложенного урона и срабатывание заклинания на носителе.
+  'DETONATE',
+  'SPELL_TRIGGER',
 ] as const;
 export type ContinuationOp = (typeof CONTINUATION_OPS)[number];
 

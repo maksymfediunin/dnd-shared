@@ -71,11 +71,30 @@ export const TRAIT_MECHANICS: Readonly<Record<string, MechanicRecord>> = {
       },
     ],
   },
-  // Заклинания черты — волна 8 (`PARTIAL`).
+  // Заклинания черты — Харизмой, без ячейки; «Адское возмездие» вторым
+  // кругом раз до длинного отдыха, «Тьма» — с пятого уровня.
   'infernal-legacy': {
     facets: [
       { kind: 'resource', code: 'INFERNAL_REBUKE', recovery: 'LONG', fromLevel: 3 },
       { kind: 'resource', code: 'INFERNAL_DARKNESS', recovery: 'LONG', fromLevel: 5 },
+      { kind: 'spellGrant', spell: 'thaumaturgy', slot: 'none', atWill: true, ability: 'charisma' },
+      {
+        kind: 'spellGrant',
+        spell: 'hellish-rebuke',
+        slot: 'none',
+        castLevel: 2,
+        uses: 'INFERNAL_REBUKE',
+        fromLevel: 3,
+        ability: 'charisma',
+      },
+      {
+        kind: 'spellGrant',
+        spell: 'darkness',
+        slot: 'none',
+        uses: 'INFERNAL_DARKNESS',
+        fromLevel: 5,
+        ability: 'charisma',
+      },
     ],
   },
 

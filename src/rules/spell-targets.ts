@@ -23,6 +23,10 @@ export interface TargetInfo {
   hears: boolean;
   /** Видит заклинателя. */
   seesCaster: boolean;
+  /** Носит или держит металл («Раскалённый металл»); не знаем — не отказываем. */
+  metalGear?: boolean;
+  /** Из неорганики (Р8): «Превращение плоти в камень» не действует. */
+  inorganic?: boolean;
 }
 
 /**
@@ -36,6 +40,8 @@ export function targetVerdict(mechanic: SpellMechanic | null, target: TargetInfo
   const type = creatureTypeOf(target.type);
   if (filter?.types && !filter.types.includes(type)) return 'REJECT';
   if (filter?.noArmor && target.armored) return 'REJECT';
+  if (filter?.metalGear && target.metalGear === false) return 'REJECT';
+  if (filter?.flesh && target.inorganic === true) return 'NO_EFFECT';
   if (filter?.excludeTypes?.includes(type)) return 'NO_EFFECT';
   const int = target.intelligence;
   if (int !== null && filter?.maxInt !== undefined && int > filter.maxInt) return 'NO_EFFECT';
@@ -183,4 +189,115 @@ export const METAL_ARMORED_MONSTERS: readonly string[] = [
   'priest',
   'storm-giant',
   'veteran',
+];
+
+/**
+ * Металлическое оружие справочника — «Раскалённый металл». Дерево, кожа и
+ * верёвка (дубинка, посох, луки, праща, кнут, сеть, духовая трубка) и
+ * арбалеты (ложе деревянное — металл не в руке) — нет.
+ */
+export const METAL_WEAPON_ITEMS: readonly string[] = [
+  'dagger',
+  'handaxe',
+  'javelin',
+  'light-hammer',
+  'mace',
+  'sickle',
+  'spear',
+  'dart',
+  'battleaxe',
+  'flail',
+  'glaive',
+  'greataxe',
+  'greatsword',
+  'halberd',
+  'lance',
+  'longsword',
+  'maul',
+  'morningstar',
+  'pike',
+  'rapier',
+  'scimitar',
+  'shortsword',
+  'trident',
+  'war-pick',
+  'warhammer',
+];
+
+/**
+ * Монстры SRD с металлическим оружием — по названиям действий статблока
+ * (те же коды, что выше). Список закрыт: импорт поля оружия не везёт.
+ */
+export const METAL_WEAPON_MONSTERS: readonly string[] = [
+  'archmage',
+  'assassin',
+  'azer',
+  'balor',
+  'bandit',
+  'bandit-captain',
+  'bearded-devil',
+  'berserker',
+  'bugbear',
+  'centaur',
+  'cloud-giant',
+  'cult-fanatic',
+  'cultist',
+  'deep-gnome-svirfneblin',
+  'deva',
+  'djinni',
+  'drider',
+  'drow',
+  'duergar',
+  'efreeti',
+  'erinyes',
+  'ettin',
+  'fire-giant',
+  'flying-sword',
+  'frost-giant',
+  'gladiator',
+  'gnoll',
+  'goblin',
+  'guard',
+  'half-red-dragon-veteran',
+  'hobgoblin',
+  'knight',
+  'kobold',
+  'lamia',
+  'lizardfolk',
+  'mage',
+  'marilith',
+  'medusa',
+  'merfolk',
+  'minotaur',
+  'minotaur-skeleton',
+  'noble',
+  'ogre',
+  'ogre-zombie',
+  'oni',
+  'orc',
+  'pit-fiend',
+  'planetar',
+  'priest',
+  'sahuagin',
+  'salamander',
+  'satyr',
+  'scout',
+  'skeleton',
+  'solar',
+  'sprite',
+  'spy',
+  'storm-giant',
+  'thug',
+  'tribal-warrior',
+  'veteran',
+  'werebear-human',
+  'werebear-hybrid',
+  'wereboar-human',
+  'wereboar-hybrid',
+  'wererat-human',
+  'wererat-hybrid',
+  'weretiger-human',
+  'weretiger-hybrid',
+  'werewolf-human',
+  'wight',
 ];
