@@ -1053,7 +1053,14 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     followUpKind: z.enum(FOLLOW_UP_KINDS).optional(),
     /** Эффекты, снятые по метке или как снижение максимума хитов (волна 8б). */
     removedEffects: z
-      .array(z.object({ participantId: z.uuid(), spellCode: z.string().min(1).max(64) }))
+      .array(
+        z.object({
+          participantId: z.uuid(),
+          spellCode: z.string().min(1).max(64),
+          /** Какой эффект снят — сверке симулятора (I14) счёта мало. */
+          effectId: z.uuid().optional(),
+        }),
+      )
       .max(40)
       .optional(),
     /** Мгновенная смерть отменена «Оберегом от смерти». */
