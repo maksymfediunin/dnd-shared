@@ -43,8 +43,16 @@ export function polylineCells(points: readonly Cell[]): Cell[] {
  * верхнего угла `center`, как у сферы от точки (`cellsInArea`): радиус 10 —
  * квадрат 4×4, его граница. Обход — по кругу, чтобы секции шли подряд.
  */
+/**
+ * Радиус кольца в клетках: на сетке в 10 футов кольцо радиусом 10 вышло бы
+ * квадратом 2×2 без нутра — внутри никого. Не меньше двух клеток (ревью 5б,
+ * мелочи). ponytail: на крупной клетке кольцо выходит шире записанного.
+ */
+const ringRadius = (radiusFeet: number, cellSizeFeet: number) =>
+  Math.max(2, Math.round(radiusFeet / cellSizeFeet));
+
 export function ringCells(center: Cell, radiusFeet: number, cellSizeFeet: number): Cell[] {
-  const r = Math.max(1, Math.floor(radiusFeet / cellSizeFeet));
+  const r = ringRadius(radiusFeet, cellSizeFeet);
   const x0 = center.x - r;
   const y0 = center.y - r;
   const x1 = center.x + r - 1;
@@ -59,7 +67,7 @@ export function ringCells(center: Cell, radiusFeet: number, cellSizeFeet: number
 
 /** Внутренность кольца — клетки, которые оно окружает. */
 export function ringInside(center: Cell, radiusFeet: number, cellSizeFeet: number): Cell[] {
-  const r = Math.max(1, Math.floor(radiusFeet / cellSizeFeet));
+  const r = ringRadius(radiusFeet, cellSizeFeet);
   const out: Cell[] = [];
   for (let y = center.y - r + 1; y <= center.y + r - 2; y += 1) {
     for (let x = center.x - r + 1; x <= center.x + r - 2; x += 1) out.push({ x, y });
@@ -154,7 +162,7 @@ export function hotSideCells(input: {
     if (!wall.has(key) && fitsInGrid(c, 1, input.grid)) out.add(key);
   };
   if (input.ring) {
-    const r = Math.max(1, Math.floor(input.ring.radiusFeet / input.cellSizeFeet));
+    const r = ringRadius(input.ring.radiusFeet, input.cellSizeFeet);
     const { center } = input.ring;
     // Расстояние до кольца — по Чебышёву от его квадрата [x0, x1] × [y0, y1].
     const x0 = center.x - r;

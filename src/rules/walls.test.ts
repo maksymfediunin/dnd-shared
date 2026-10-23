@@ -8,6 +8,7 @@ import {
   polylineCells,
   reachableRegion,
   ringCells,
+  ringInside,
   wallCells,
   wallSections,
 } from './walls.js';
@@ -26,6 +27,12 @@ describe('геометрия стен (волна 5б, этап M)', () => {
         ]),
       ),
     ).toEqual(['0:0', '1:1', '2:2', '2:3', '2:4']);
+  });
+
+  it('на сетке в 10 футов кольцо радиусом 10 — с нутром, не квадрат 2×2', () => {
+    const ring = ringCells({ x: 5, y: 5 }, 10, 10);
+    expect(ring).toHaveLength(12);
+    expect(ringInside({ x: 5, y: 5 }, 10, 10)).toHaveLength(4);
   });
 
   it('кольцо радиусом 10 от точки — граница квадрата 4×4: 12 клеток', () => {
