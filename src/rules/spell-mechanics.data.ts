@@ -103,7 +103,12 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     // Барьер ходит с заклинателем; вдавил его в живого — заклинание кончилось.
     zone: {
       aura: 10,
-      barrier: { crossing: 'IN', except: ['undead', 'construct'], endsIfPressed: true },
+      barrier: {
+        crossing: 'IN',
+        except: ['undead', 'construct'],
+        endsIfPressed: true,
+        blocksReach: true,
+      },
     },
   },
   'antimagic-field': {
