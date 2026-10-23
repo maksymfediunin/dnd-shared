@@ -804,6 +804,9 @@ interface ActiveModifiers {
  * службы сотворения).
  */
 function isDormant(mechanic: SpellMechanic, data: unknown): boolean {
+  // Перешедшая на поражённого кара («Клеймящая кара») — только свет на нём:
+  // его собственным ударам она урона не прибавляет (зерно 8666).
+  if ((data as { branded?: unknown } | null)?.branded === true) return true;
   if (mechanic.activeFrom !== 'CASTER_NEXT_TURN') return false;
   const skip = (data as { until?: { skip?: unknown } } | null)?.until?.skip;
   return typeof skip === 'number' && skip > 0;
