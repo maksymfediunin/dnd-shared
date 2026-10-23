@@ -644,13 +644,23 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     variants: FORBIDDANCE_VARIANTS,
   },
   forcecage: {
-    zone: { barrier: { crossing: 'BOTH' }, noTeleport: { direction: 'OUT', save: 'charisma' } },
+    zone: {
+      barrier: { crossing: 'BOTH', holderBound: true, ejectsPartial: true },
+      noTeleport: { direction: 'OUT', save: 'charisma' },
+    },
     variants: [
       { key: 'cage' },
       {
         key: 'box',
         override: { area: { shape: 'CUBE', size: 10 } },
-        zone: { barrier: { crossing: 'BOTH', seals: { attacks: 'BOTH', spells: 'BOTH' } } },
+        zone: {
+          barrier: {
+            crossing: 'BOTH',
+            holderBound: true,
+            ejectsPartial: true,
+            seals: { attacks: 'BOTH', spells: 'BOTH' },
+          },
+        },
       },
     ],
   },

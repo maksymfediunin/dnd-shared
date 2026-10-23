@@ -78,7 +78,7 @@ export function passesBarrier(
   zone: { holderId?: string; insiders?: readonly string[] },
   mover: { id: string; creatureType?: string },
 ): boolean {
-  if (mover.id === zone.holderId) return true;
+  if (mover.id === zone.holderId && !barrier.holderBound) return true;
   const type = (mover.creatureType ?? 'humanoid').toLowerCase();
   if (barrier.only && !barrier.only.includes(type)) return true;
   if (barrier.except?.includes(type)) return true;
