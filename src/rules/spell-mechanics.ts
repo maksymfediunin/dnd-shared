@@ -447,6 +447,11 @@ export interface SpellMechanic {
    * попадании, иначе — на каждую цель при сотворении.
    */
   conditions?: ConditionCode[];
+  /**
+   * Наложенное держится столько раундов своим сроком и переживает
+   * заклинание (глухота «Бури возмездия» — 5 минут).
+   */
+  conditionRounds?: number;
   modifiers?: SpellModifiers;
   /** Эффект ложится на заклинателя, а не на цель («Меткий удар»). */
   bearer?: 'CASTER';

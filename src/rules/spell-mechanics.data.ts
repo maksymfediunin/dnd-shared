@@ -1335,11 +1335,12 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'storm-of-vengeance': {
     seen: 'POINT',
-    conditions: ['deafened'],
+    // Глухота — у варианта: варианты задают свои состояния, общее теряется.
+    conditionRounds: 50,
     // Высота облака (5000 фт) — без высоты: вся сцена «под облаком» (§7 разбора).
     zone: { rounds: STORM_ROUNDS },
     variants: [
-      { key: 'gathering' },
+      { key: 'gathering', conditions: ['deafened'] },
       {
         key: 'storm',
         internal: true,
