@@ -232,6 +232,21 @@ describe('encounterEventPayloadSchema', () => {
     expect(parsed).toMatchObject({ kind: 'DAMAGE', amount: 150, results: [] });
     expect(parsed).not.toHaveProperty('notation');
   });
+  // Потолок в двадцать костей ломал журнал сцены на бою: запись
+  // ложилась, а `GET /events` на ней отвечал 400 до конца сцены.
+  it('разбирает урон больше двадцати костей — дыхание древнего красного дракона', () => {
+    const res = encounterEventPayloadSchema.safeParse({
+      kind: 'DAMAGE',
+      notation: '26d6',
+      results: Array.from({ length: 26 }, () => 3),
+      amount: 78,
+      damageType: 'fire',
+      temporaryAbsorbed: 0,
+      hitPointsLeft: 0,
+    });
+
+    expect(res.success).toBe(true);
+  });
   // Ручная правка хитов ведущим — не урон и не лечение, а поправка, и
   // читается она как поправка. До хвоста 22 подъём писался строкой
   // `HEAL`, а снижение не писалось вовсе: у `DAMAGE` обязателен тип

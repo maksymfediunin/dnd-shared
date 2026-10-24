@@ -593,6 +593,14 @@ export const reactionOptionSchema = z.object({
 export type ReactionOption = z.infer<typeof reactionOptionSchema>;
 
 /**
+ * Всё выпавшее в одном броске. Двадцати костей мало: дыхание древнего
+ * красного дракона — 26к6, крит «Направленного снаряда» 9 круга — 24к6.
+ * Сервер такой бросок записывал, а журнал сцены после него не проходил
+ * проверку и не читался вовсе.
+ */
+const diceResultsSchema = z.array(z.number().int().min(1).max(100)).max(100);
+
+/**
  * Окно реакции в снимке сцены (план волны 4, §5.2). Исход в фазе
  * броска не показывается: открытие окна не должно выдавать провал.
  */
@@ -605,7 +613,7 @@ export const reactionWindowViewSchema = z.object({
   /** Фаза 1: кости и итог, без исхода и без сложности. */
   roll: z
     .object({
-      results: z.array(z.number().int().min(1).max(100)).max(20),
+      results: diceResultsSchema,
       total: z.number().int(),
     })
     .optional(),
@@ -629,7 +637,7 @@ export const reactionWindowViewSchema = z.object({
         /** Свой бросок ответчика, когда бросков несколько (спасбросок по площади). */
         roll: z
           .object({
-            results: z.array(z.number().int().min(1).max(100)).max(20),
+            results: diceResultsSchema,
             total: z.number().int(),
           })
           .optional(),
@@ -729,7 +737,7 @@ const rollShape = {
   /** Запись броска одинакова на всех языках — хранится строкой. */
   notation: z.string().min(1).max(32),
   /** Всё выпавшее, включая отброшенное при преимуществе. */
-  results: z.array(z.number().int().min(1).max(100)).min(1).max(20),
+  results: diceResultsSchema.min(1),
 };
 
 /**
@@ -1004,7 +1012,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
      * потолком в сто на кость — `amount`, итог, ограничен отдельно и
      * до девятисот девяноста девяти: это уже не кость, а сумма.
      */
-    results: z.array(z.number().int().min(1).max(100)).max(20),
+    results: diceResultsSchema,
     amount: z.number().int().min(0),
     damageType: z.string().min(1).max(40),
     /**
@@ -1034,7 +1042,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
           /** Кость умения при попадании (божественный удар, губитель колоссов). */
           featureCode: z.string().min(1).max(64).optional(),
           notation: rollShape.notation,
-          results: z.array(z.number().int().min(1).max(100)).max(20),
+          results: diceResultsSchema,
           // Со знаком: «Уменьшение» отнимает 1к4 от удара.
           amount: z.number().int(),
           type: z.string().min(1).max(40),
@@ -1210,7 +1218,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
       ability: abilityCodeSchema,
       // Броска нет у неуязвимой цели (`immune`): записи костей у неё нет.
       notation: rollShape.notation.optional(),
-      results: z.array(z.number().int().min(1).max(100)).max(20),
+      results: diceResultsSchema,
       total: z.number().int().optional(),
       /** Сложность заклинателя — без неё по броску нечего разбирать. */
       dc: z.number().int().min(1),
@@ -1273,7 +1281,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
      * в `DAMAGE`: `results` пуст, `notation` нет.
      */
     notation: rollShape.notation.optional(),
-    results: z.array(z.number().int().min(1).max(100)).max(20),
+    results: diceResultsSchema,
     total: z.number().int().optional(),
     /** Сложность спасброска: `max(10, половина урона)`. */
     dc: z.number().int().min(1).optional(),
@@ -1319,7 +1327,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     kind: z.literal('STABILIZE'),
     /** Проверка Мудрости (Медицина) против СЛ 10; у «Ухода за умирающим» броска нет. */
     notation: rollShape.notation.optional(),
-    results: z.array(z.number().int().min(1).max(100)).max(20),
+    results: diceResultsSchema,
     total: z.number().int().optional(),
     spellCode: z.string().min(1).max(64).optional(),
     success: z.boolean(),
@@ -1350,7 +1358,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     lost: z.number().int().min(0).optional(),
     /** Второе дыхание: брошенное и вылеченное. */
     notation: z.string().min(1).max(32).optional(),
-    results: z.array(z.number().int().min(1).max(100)).max(20).optional(),
+    results: diceResultsSchema.optional(),
     amount: z.number().int().min(0).optional(),
     /**
      * Снятие ярости само (бездействие, ноль хитов, срок): сколько раундов
