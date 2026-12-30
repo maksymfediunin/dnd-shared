@@ -221,6 +221,7 @@ const restChoices = {
     })
     .optional(),
   fiendishResilienceType: z.enum(FIENDISH_RESILIENCE_TYPES).optional(),
+  wishLightActivity: z.literal(true).optional(),
 };
 
 export const restSchema = z.object({ kind: z.enum(['SHORT', 'LONG']), ...restChoices }).strict();

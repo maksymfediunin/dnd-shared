@@ -514,21 +514,43 @@ const wishSpellSchema = z
   .max(64)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   .refine((code) => code !== 'wish');
+export type PassageMapExit = {
+  mapId: string;
+  mapName: string;
+  cell: z.infer<typeof targetCellSchema>;
+};
 export const passageSchema = z
   .object({
     participantId: z.uuid(),
     zoneId: z.uuid().optional(),
+    /** Ведущий связывает уже открытый проход с заготовкой карты в этой комнате. */
+    bindMap: z.object({ mapId: z.uuid(), cell: targetCellSchema }).optional(),
     destination: targetCellSchema.optional(),
     leave: z.boolean().optional(),
   })
+  .refine((v) => !v.bindMap || !!v.zoneId)
   .refine((v) => Number(!!v.zoneId) + Number(!!v.destination) + Number(!!v.leave) === 1);
 export type PassageInput = z.infer<typeof passageSchema>;
 
+export const SIMULACRUM_REPAIR_GP_PER_HP = 100;
+export const repairSimulacrumSchema = z
+  .object({
+    participantId: z.uuid(),
+    hitPoints: z.number().int().min(1).max(9999),
+    laboratoryAndMaterialsConfirmed: z.literal(true),
+  })
+  .strict();
+export type RepairSimulacrumInput = z.infer<typeof repairSimulacrumSchema>;
+
 export const castInputSchema = z
   .object({
+    gravityCeilingFeet: z.number().int().min(1).max(100).optional(),
+    familiarId: z.uuid().optional(),
     travelCell: targetCellSchema.optional(),
     familiarity: z.enum(TELEPORT_KNOWLEDGE).optional(),
     wishSpell: wishSpellSchema.optional(),
+    /** Явный выбор особого желания с риском навсегда утратить заклинание. */
+    wishCustom: z.literal(true).optional(),
     /** Для группы можно назначить каждой цели свой облик. */
     formCode: z.string().trim().min(1).max(100).optional(),
     formChoices: z.record(z.uuid(), z.string().trim().min(1).max(100)).optional(),
@@ -643,8 +665,11 @@ export const castInputSchema = z
   })
   .refine(
     (v) => {
+      if (v.wishCustom && (v.wishSpell || !v.targetId || v.variant)) return false;
+      if (v.spellCode === 'wish' && !v.finishDelayedId && !v.wishSpell && !v.wishCustom)
+        return false;
       if (
-        v.wishSpell &&
+        (v.wishSpell || v.wishCustom) &&
         (v.spellCode !== 'wish' ||
           v.followUp ||
           v.followUpKind ||
@@ -1456,7 +1481,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
      * Чем нанесён урон, если не атакой и не заклинанием при сотворении:
      * падением (волна 5); отложенным уроном, оберегом, щитом, аурой (8б).
      */
-    cause: z.enum(['FALL', 'DELAYED', 'WARDING_BOND', 'TRIGGER', 'DETONATE']).optional(),
+    cause: z.enum(['FALL', 'DELAYED', 'WARDING_BOND', 'TRIGGER', 'DETONATE', 'WISH']).optional(),
     /** Прах («Распад»): мёртв сразу, без спасбросков от смерти. */
     dust: z.literal(true).optional(),
     /** «Оберег от смерти»: вместо нуля — 1 хит, оберег снят. */
@@ -1504,6 +1529,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('CAST'),
+    gravityCeilingFeet: z.number().int().min(1).max(100).optional(),
     travelCell: targetCellSchema.optional(),
     familiarity: z.enum(TELEPORT_KNOWLEDGE).optional(),
     travelResult: z.enum(['accurate', 'off', 'similar', 'outside']).optional(),
@@ -1512,10 +1538,18 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     waterGallons: z.number().int().positive().optional(),
     waterFeet: z.number().int().positive().optional(),
     wishSpell: wishSpellSchema.optional(),
+    wishStress: z
+      .object({
+        weakDays: z.number().int().min(2).max(8),
+        roll: z.number().int().min(1).max(100),
+        lost: z.boolean(),
+      })
+      .optional(),
     spectrum: z
       .array(z.object({ targetId: z.uuid(), rays: z.array(z.number().int().min(1).max(7)).max(2) }))
       .optional(),
     slowRoll: z.number().int().min(1).max(20).optional(),
+    familiarId: z.uuid().optional(),
     delayedComplete: z.literal(true).optional(),
     preCombat: z.literal(true).optional(),
     copyId: z.uuid().optional(),
@@ -1773,6 +1807,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('HP_ADJUST'),
+    repairCostGp: z.number().int().positive().optional(),
     /**
      * Со знаком: подъём и снижение — одна строка, а не две разные.
      * Ноль отвергается — правка, ничего не изменившая, в разборе
