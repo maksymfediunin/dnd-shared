@@ -9,10 +9,12 @@ import { spellMechanicFor, type ZoneProps } from './spell-mechanics.js';
  * концентрация и снятие ведущим уже работают там.
  */
 export interface SceneZone {
+  destroyedLayers?: number;
   /** Id эффекта `SPELL_AREA`. */
   id: string;
   spellCode: string;
   variant: string | null;
+  wardTypes?: readonly string[];
   /** Кто держит зону — заклинатель. */
   holderId: string;
   cells: ReadonlySet<string>;
@@ -32,8 +34,23 @@ export interface SceneZone {
 const EMPTY: ZoneProps = Object.freeze({});
 
 /** Свойства зоны по заклинанию и варианту; нет записи — пусто. */
-export function zoneProps(spellCode: string, variant?: string | null): ZoneProps {
-  return spellMechanicFor(spellCode, variant)?.zone ?? EMPTY;
+export function zoneProps(
+  spellCode: string,
+  variant?: string | null,
+  wardTypes?: readonly string[],
+): ZoneProps {
+  const zone = spellMechanicFor(spellCode, variant)?.zone ?? EMPTY;
+  if (!wardTypes) return zone;
+  if (spellCode === 'forbiddance') return { ...zone, typeFilter: wardTypes };
+  if (spellCode !== 'hallow' && spellCode !== 'magic-circle') return zone;
+  return {
+    ...zone,
+    ...(zone.barrier ? { barrier: { ...zone.barrier, only: wardTypes } } : {}),
+    ...(zone.noTeleport?.only ? { noTeleport: { ...zone.noTeleport, only: wardTypes } } : {}),
+    guards: zone.guards?.map((guard) =>
+      guard.types.includes('*') ? guard : { ...guard, types: wardTypes },
+    ),
+  };
 }
 
 export function zonesAt(zones: readonly SceneZone[], cell: string): SceneZone[] {

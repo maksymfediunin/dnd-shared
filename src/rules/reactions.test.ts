@@ -250,6 +250,15 @@ describe('кто вправе ответить', () => {
     expect(abilitiesOf([fighter, disengaged], leaves)).toEqual([]);
   });
 
+  it('кость сопротивления доступна только на своём спасброске даже после траты реакции', () => {
+    const fighter = member('fighter', 1, { resistanceDie: true, hasUsedReaction: true });
+    const save = { event: 'saveRolled', actorId: 'goblin', subjectIds: ['fighter'] } as const;
+    expect(abilitiesOf([fighter, goblin], save)).toEqual(['fighter:RESISTANCE_DIE']);
+    expect(abilitiesOf([fighter, goblin], { ...save, subjectIds: ['goblin'] })).toEqual([]);
+    expect(abilitiesOf([fighter, goblin], { ...rolled, actorId: 'fighter' })).toEqual([]);
+    expect(abilitiesOf([{ ...fighter, resistanceDie: false }, goblin], save)).toEqual([]);
+  });
+
   it('кость вдохновения — своя, к своему броску', () => {
     const inspired = member('fighter', 1, {
       holder: holder({ effects: ['INSPIRED'] }),
@@ -323,4 +332,33 @@ describe('«Parry» (волна 7а)', () => {
     expect(hit(melee)).toContain('knight:PARRY');
     expect(hit({ ...melee, range: 'RANGED' })).not.toContain('knight:PARRY');
   });
+});
+
+it('контрзаклинание доступно только видящему чужое сотворение в пределах 60 футов и имеющему реакцию', () => {
+  const mage = member('mage', 0, { reactionSpells: ['counterspell'], counterSlots: [3, 5] });
+  const caster = member('caster', 12, {
+    side: 'HOSTILE',
+    reactionSpells: ['counterspell'],
+    counterSlots: [3],
+  });
+  const declaration: ReactionEvent = {
+    event: 'castDeclared',
+    actorId: caster.id,
+    subjectIds: [],
+    cellSizeFeet: 5,
+  };
+  expect(respond([mage, caster], declaration)).toMatchObject([
+    { participantId: 'mage', options: [{ ability: 'COUNTERSPELL', slotLevels: [3, 5] }] },
+  ]);
+  expect(reactionResponders([mage, caster], declaration, () => false, always)).toEqual([]);
+  for (const blocked of [
+    { hasUsedReaction: true },
+    { canReact: false },
+    { counterSlots: [] },
+    { side: 'HOSTILE' as const },
+    { x: -1 },
+    { z: 13 },
+  ]) {
+    expect(respond([{ ...mage, ...blocked }, caster], declaration)).toEqual([]);
+  }
 });

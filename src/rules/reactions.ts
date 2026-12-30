@@ -26,8 +26,13 @@ export const REACTION_WINDOW_MS = 30_000;
  */
 export const DIVINE_CHOICE_WINDOW_MS = 5 * 60_000;
 
-/** Заклинания-реакции, которые предлагает окно («Контрзаклинание» — волна 8в). */
-export const WINDOW_REACTION_SPELLS = ['shield', 'feather-fall', 'hellish-rebuke'] as const;
+/** Заклинания-реакции, которые предлагает окно. */
+export const WINDOW_REACTION_SPELLS = [
+  'shield',
+  'feather-fall',
+  'hellish-rebuke',
+  'counterspell',
+] as const;
 
 /**
  * Ответы не из реестра: атака при отходе есть у каждого, «Щит» — у
@@ -35,6 +40,14 @@ export const WINDOW_REACTION_SPELLS = ['shield', 'feather-fall', 'hellish-rebuke
  * и передаёт готовыми полями события и участника.
  */
 export const BASE_REACTIONS: readonly ReactionFacet[] = [
+  {
+    kind: 'reaction',
+    ability: 'RESISTANCE_DIE',
+    event: ['saveRolled'],
+    economy: 'FREE',
+    who: 'self',
+    effect: { addDie: { sides: 4 } },
+  },
   {
     kind: 'reaction',
     ability: 'OPPORTUNITY_ATTACK',
@@ -86,6 +99,15 @@ export const BASE_REACTIONS: readonly ReactionFacet[] = [
     who: 'target',
     effect: { castSpell: 'shield' },
   },
+  {
+    kind: 'reaction',
+    ability: 'COUNTERSPELL',
+    event: ['castDeclared'],
+    economy: 'REACTION',
+    who: 'other',
+    rangeFeet: 60,
+    effect: { castSpell: 'counterspell' },
+  },
   // «Адское возмездие»: получивший урон — по нанёсшему в 60 футах, которого видит.
   {
     kind: 'reaction',
@@ -110,6 +132,7 @@ export interface ReactionMonster {
 
 /** Участник глазами окна: где стоит, что умеет и что ему ещё можно. */
 export interface ReactionMember extends Placed {
+  resistanceDie?: boolean;
   id: string;
   holder: MechanicsHolder;
   armor?: MechanicsContext['armor'];
@@ -128,6 +151,7 @@ export interface ReactionMember extends Placed {
   monsterId?: string | null;
   /** Свободна ли рука: поймать снаряд и метнуть его нечем, если обе заняты. */
   freeHand?: boolean;
+  counterSlots?: number[];
   /** Фишка монстра — счётчики и действия статблока (волна 7а). */
   monster?: ReactionMonster;
   /** Застигнут врасплох — легендарных действий до конца первого хода нет (р. 25 разбора). */
@@ -263,6 +287,7 @@ export function reactionResponders(
         featureCode: code,
         economy: facet.economy,
         resource: facet.cost ? { code: facet.cost.resource, left: left ?? 0 } : null,
+        ...(facet.ability === 'COUNTERSPELL' ? { slotLevels: m.counterSlots } : {}),
         ...(facet.ability === 'DEFLECT_MISSILES'
           ? { canThrowBack: (m.resourcesLeft.KI ?? 0) >= 1 && m.freeHand !== false }
           : {}),
@@ -281,6 +306,7 @@ function effectFits(
   members: ReadonlyMap<string, ReactionMember>,
   sees: (viewerId: string, targetId: string) => boolean,
 ): boolean {
+  if (facet.ability === 'RESISTANCE_DIE') return m.resistanceDie === true;
   const effect = facet.effect;
   // Помеха «Обороны» и кость словца — против врага (решение 30 плана
   // волны 4): союзнику они только мешали бы, а окно спрашивало бы зря.
@@ -319,6 +345,12 @@ function effectFits(
   }
   if ('castSpell' in effect) {
     if (!m.reactionSpells.includes(effect.castSpell)) return false;
+    if (effect.castSpell === 'counterspell') {
+      const caster = e.actorId ? members.get(e.actorId) : undefined;
+      return Boolean(
+        m.counterSlots?.length && caster && isEnemy(m, caster) && sees(m.id, caster.id),
+      );
+    }
     // «Адское возмездие» — по существу, нанёсшему урон, в 60 футах и видимому (SRD).
     if (effect.castSpell === 'hellish-rebuke') {
       const dealer = e.actorId ? members.get(e.actorId) : undefined;

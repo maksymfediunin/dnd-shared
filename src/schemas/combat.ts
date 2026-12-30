@@ -23,6 +23,7 @@ import { advantageModeSchema } from '../enums/dice.js';
 import { localeSchema } from '../enums/locale.js';
 import { MAP_MAX_GRID } from '../enums/map.js';
 import { spellAreaShapeSchema, spellSlotLevelSchema } from '../enums/spells.js';
+import { CONJURE_SPELLS } from '../rules/conjuration.js';
 import { CHOSEN_ATTACK_VARIANTS } from '../rules/monster-actions.js';
 import { FOLLOW_UP_KINDS } from '../rules/spell-mechanics.js';
 
@@ -45,6 +46,26 @@ export const startCombatInputSchema = z.object({
   simplified: z.boolean().default(false),
 });
 export type StartCombatInput = z.infer<typeof startCombatInputSchema>;
+
+/** Договор цепи: ритуал на открытой сцене до начала боя. */
+export const formOptionsSchema = z.object({ participantId: z.uuid() });
+export const FORM_SPELLS = ['polymorph', 'true-polymorph', 'shapechange', 'animal-shapes'] as const;
+export type FormSpell = (typeof FORM_SPELLS)[number];
+export const spellFormOptionsSchema = formOptionsSchema.extend({ spellCode: z.enum(FORM_SPELLS) });
+export const summonFamiliarSchema = formOptionsSchema.extend({
+  monsterCode: z.string().trim().min(1).max(64),
+  x: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAP_MAX_GRID - 1),
+  y: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAP_MAX_GRID - 1),
+});
+export type SummonFamiliarInput = z.infer<typeof summonFamiliarSchema>;
 
 /** Каким путём атака (вход атаки, строка журнала, вид `ATTACK` списка). */
 export const ATTACK_VIA = [
@@ -93,6 +114,8 @@ export const attackInputSchema = z
     targetId: z.uuid(),
     weaponItemId: z.string().trim().min(1).max(64).optional(),
     monsterActionCode: z.string().trim().min(1).max(64).optional(),
+    /** Удар фамильяра вместо атаки хозяина, за реакцию фамильяра. */
+    familiarId: z.uuid().optional(),
     /**
      * Другой урон того же действия монстра: хват двумя руками или бросок
      * издали. Пусто — основной урон. Есть ли такой вариант у действия,
@@ -154,6 +177,314 @@ const targetCellSchema = z.object({
   y: z.number().int().min(0),
 });
 
+export const blinkReturnSchema = targetCellSchema;
+
+export const PRISMATIC_BREAKS = [
+  'cold',
+  'wind',
+  'force',
+  'passwall',
+  'fire',
+  'daylight',
+  'dispel',
+] as const;
+/** Удар по секции — цель-клетка. Ведущий также может разрешить разрушение слоя. */
+export const wallActionSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('STRIKE'),
+      effectId: z.uuid(),
+      cell: targetCellSchema,
+      participantId: z.uuid(),
+      weaponItemId: z.string().min(1).max(64).optional(),
+      monsterActionCode: z.string().min(1).max(64).optional(),
+      variant: z.enum(CHOSEN_ATTACK_VARIANTS).optional(),
+    })
+    .refine((v) => !!v.weaponItemId !== !!v.monsterActionCode),
+  z.object({
+    kind: z.literal('LAYER'),
+    effectId: z.uuid(),
+    method: z.enum(PRISMATIC_BREAKS),
+    amount: z.number().int().min(1).max(9999).optional(),
+  }),
+  z.object({ kind: z.literal('COLLAPSE'), effectId: z.uuid(), cell: targetCellSchema }),
+  z.object({ kind: z.literal('HARDEN'), effectId: z.uuid() }),
+]);
+export type WallActionInput = z.infer<typeof wallActionSchema>;
+
+/** Общий приказ свободен. Точный контроль расходует действие заклинателя. */
+export const dominationInputSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('ORDER'),
+    effectId: z.uuid(),
+    command: z.string().trim().min(1).max(240),
+  }),
+  z.object({ kind: z.literal('CONTROL'), effectId: z.uuid() }),
+]);
+export type DominationInput = z.infer<typeof dominationInputSchema>;
+export interface DominationView {
+  effectId: string;
+  casterId: string;
+  targetId: string;
+  command: string | null;
+  precise: boolean;
+  canOrder: boolean;
+  canControl: boolean;
+  canReact: boolean;
+}
+
+export const creationOrderSchema = z.object({
+  participantId: z.uuid(),
+  targetId: z.uuid(),
+  command: z.string().trim().min(1).max(240),
+});
+export type CreationOrder = z.infer<typeof creationOrderSchema>;
+
+export const conjureOptionsSchema = z.object({
+  participantId: z.uuid(),
+  spellCode: z.enum(CONJURE_SPELLS),
+  slotLevel: z.coerce.number().int().min(1).max(9),
+});
+
+const conjureChoice = z.object({
+  renewIds: z.array(z.uuid()).min(1).max(16).optional(),
+  night: z.boolean().optional(),
+  monsterCode: z.string().trim().min(1).max(80),
+  count: z.number().int().min(1).max(24),
+});
+
+/** У сюжетных заклинаний предмет или удалённая цель отсутствуют на карте.
+ * В журнал попадают время и расход ячейки, последствия определяет ведущий. */
+export const LONG_CASTS = {
+  alarm: {
+    minutes: 1,
+    aim: 'POINT',
+    ritual: true,
+  },
+  'astral-projection': {
+    minutes: 60,
+    aim: 'STORY',
+  },
+  augury: {
+    minutes: 1,
+    aim: 'SELF',
+    ritual: true,
+  },
+  awaken: {
+    minutes: 480,
+    aim: 'STORY',
+  },
+  clairvoyance: {
+    minutes: 10,
+    aim: 'POINT',
+  },
+  clone: {
+    minutes: 60,
+    aim: 'STORY',
+  },
+  commune: {
+    minutes: 1,
+    aim: 'SELF',
+    ritual: true,
+  },
+  'commune-with-nature': {
+    minutes: 1,
+    aim: 'SELF',
+    ritual: true,
+  },
+  'contact-other-plane': {
+    minutes: 1,
+    aim: 'SELF',
+    ritual: true,
+  },
+  'control-weather': {
+    minutes: 10,
+    aim: 'SELF',
+  },
+  creation: {
+    minutes: 1,
+    aim: 'POINT',
+  },
+  dream: {
+    minutes: 1,
+    aim: 'STORY',
+  },
+  fabricate: {
+    minutes: 10,
+    aim: 'POINT',
+  },
+  'find-the-path': {
+    minutes: 1,
+    aim: 'SELF',
+  },
+  foresight: {
+    minutes: 1,
+    aim: 'TARGET',
+  },
+  geas: {
+    minutes: 1,
+    aim: 'TARGET',
+  },
+  'guards-and-wards': {
+    minutes: 10,
+    aim: 'POINT',
+  },
+  'hallucinatory-terrain': {
+    minutes: 10,
+    aim: 'POINT',
+  },
+  identify: {
+    minutes: 1,
+    aim: 'STORY',
+    ritual: true,
+  },
+  'illusory-script': {
+    minutes: 1,
+    aim: 'STORY',
+    ritual: true,
+  },
+  'instant-summons': {
+    minutes: 1,
+    aim: 'STORY',
+    ritual: true,
+  },
+  'legend-lore': {
+    minutes: 10,
+    aim: 'SELF',
+  },
+  'magic-mouth': {
+    minutes: 1,
+    aim: 'POINT',
+    ritual: true,
+  },
+  'magnificent-mansion': {
+    minutes: 1,
+    aim: 'POINT',
+  },
+  mending: {
+    minutes: 1,
+    aim: 'STORY',
+  },
+  'mirage-arcane': {
+    minutes: 10,
+    aim: 'POINT',
+  },
+  'planar-ally': {
+    minutes: 10,
+    aim: 'POINT',
+  },
+  'planar-binding': {
+    minutes: 60,
+    aim: 'TARGET',
+  },
+  'prayer-of-healing': {
+    minutes: 10,
+    aim: 'GROUP',
+  },
+  'private-sanctum': {
+    minutes: 10,
+    aim: 'POINT',
+  },
+  'raise-dead': {
+    minutes: 60,
+    aim: 'DEAD',
+  },
+  regenerate: {
+    minutes: 1,
+    aim: 'TARGET',
+  },
+  reincarnate: {
+    minutes: 60,
+    aim: 'STORY',
+  },
+  resurrection: {
+    minutes: 60,
+    aim: 'DEAD',
+  },
+  scrying: {
+    minutes: 10,
+    aim: 'SELF',
+  },
+  'teleportation-circle': {
+    minutes: 1,
+    aim: 'POINT',
+  },
+  'true-resurrection': {
+    minutes: 60,
+    aim: 'DEAD',
+  },
+} as const;
+type LongCastCode = keyof typeof LONG_CASTS;
+export function longCastOf(code: string) {
+  return Object.hasOwn(LONG_CASTS, code) ? LONG_CASTS[code as LongCastCode] : undefined;
+}
+const longCodes = Object.keys(LONG_CASTS) as LongCastCode[];
+const longMinutes = Object.fromEntries(
+  longCodes.map((code) => [code, LONG_CASTS[code].minutes]),
+) as Record<LongCastCode, number>;
+
+export const PRE_COMBAT_SPELLS = [
+  ...longCodes,
+  'antipathy-sympathy',
+  'imprisonment',
+  'magic-jar',
+  'wind-walk',
+  'find-familiar',
+  'find-steed',
+  'phantom-steed',
+  'simulacrum',
+  'heroes-feast',
+  'contingency',
+  'animate-dead',
+  'create-undead',
+  'conjure-celestial',
+  'conjure-elemental',
+  'conjure-fey',
+  'conjure-minor-elementals',
+  'magic-circle',
+  'tiny-hut',
+  'forbiddance',
+  'hallow',
+  'glyph-of-warding',
+  'symbol',
+] as const;
+export const PRE_COMBAT_MINUTES: Record<(typeof PRE_COMBAT_SPELLS)[number], number> = {
+  ...longMinutes,
+  'find-familiar': 60,
+  'find-steed': 10,
+  'phantom-steed': 1,
+  simulacrum: 720,
+  'heroes-feast': 70, // 10 минут на сотворение и час на трапезу
+  contingency: 10,
+  'wind-walk': 1,
+  'antipathy-sympathy': 60,
+  imprisonment: 1,
+  'magic-jar': 1,
+  'animate-dead': 1,
+  'create-undead': 1,
+  'conjure-celestial': 1,
+  'conjure-elemental': 1,
+  'conjure-fey': 1,
+  'conjure-minor-elementals': 1,
+  'magic-circle': 1,
+  'tiny-hut': 1,
+  forbiddance: 10,
+  hallow: 1440,
+  'glyph-of-warding': 60,
+  symbol: 1,
+};
+
+export function canPrepareRitual(spellCode: string, classCode: string): boolean {
+  const long = longCastOf(spellCode);
+  return (
+    ((long && 'ritual' in long) ||
+      ['tiny-hut', 'forbiddance', 'find-familiar', 'phantom-steed'].includes(spellCode)) &&
+    ['wizard', 'cleric', 'bard', 'druid'].includes(classCode)
+  );
+}
+
+export const WARD_TYPES = ['celestial', 'elemental', 'fey', 'fiend', 'undead'] as const;
+
 /**
  * Сотворение заклинания. Маршрут один на все четыре исхода, потому что
  * играющий выбирает не вид разрешения, а заклинание: какой у него
@@ -164,8 +495,57 @@ const targetCellSchema = z.object({
  * обязательность эту проверяет служба: круг самого заклинания схеме
  * неизвестен — он лежит в справочнике, а не в теле запроса.
  */
+export const TELEPORT_KNOWLEDGE = [
+  'circle',
+  'object',
+  'familiar',
+  'casual',
+  'once',
+  'description',
+  'false',
+] as const;
+// Круг и доступность копии определяет справочник на сервере. Не отправляем
+// всю механику каждого заклинания ради списка названий в окне выбора.
+export type WishChoice = { code: string; name: string; level: number };
+const wishSpellSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  .refine((code) => code !== 'wish');
+export const passageSchema = z
+  .object({
+    participantId: z.uuid(),
+    zoneId: z.uuid().optional(),
+    destination: targetCellSchema.optional(),
+    leave: z.boolean().optional(),
+  })
+  .refine((v) => Number(!!v.zoneId) + Number(!!v.destination) + Number(!!v.leave) === 1);
+export type PassageInput = z.infer<typeof passageSchema>;
+
 export const castInputSchema = z
   .object({
+    travelCell: targetCellSchema.optional(),
+    familiarity: z.enum(TELEPORT_KNOWLEDGE).optional(),
+    wishSpell: wishSpellSchema.optional(),
+    /** Для группы можно назначить каждой цели свой облик. */
+    formCode: z.string().trim().min(1).max(100).optional(),
+    formChoices: z.record(z.uuid(), z.string().trim().min(1).max(100)).optional(),
+    resistFormIds: z.array(z.uuid()).max(20).optional(),
+    seenForm: z.boolean().optional(),
+    /** Игрок подтвердил, что время длительного сотворения прошло до начала боя. */
+    preCombat: z.boolean().optional(),
+    revivalConfirmed: z.literal(true).optional(),
+    copyId: z.uuid().optional(),
+    conjure: conjureChoice.optional(),
+    ritual: z.boolean().optional(),
+    wardTypes: z.array(z.enum(WARD_TYPES)).max(5).optional(),
+    /** Назвавшие пароль «Запрета» или исключённые из второго эффекта «Освящения». */
+    wardExemptIds: z.array(z.uuid()).max(100).optional(),
+    hallowRadiusFeet: z.number().int().min(5).max(60).multipleOf(5).optional(),
+    /** Подготовленное заклинание для второго варианта охранной руны. */
+    storedSpellCode: z.string().trim().min(1).max(64).optional(),
     /** Чьей фишкой колдуем; правила подстановки те же, что у удара. */
     participantId: z.uuid().optional(),
     /** Код заклинания справочника — тот же, что у `Spell.code`. */
@@ -191,6 +571,11 @@ export const castInputSchema = z
      * сам заклинатель, а куда он встанет, задаёт эта клетка.
      */
     destination: targetCellSchema.optional(),
+    zoneId: z.uuid().optional(),
+    passengerId: z.uuid().optional(),
+    instruction: z.string().trim().min(1).max(300).optional(),
+    /** Завершение на следующем ходу под «Замедлением». Выбор берётся с сервера. */
+    finishDelayedId: z.uuid().optional(),
     /**
      * Вариант заклинания с выбором («Защита от энергии» — вид урона,
      * «Сглаз» — сон, паника, тошнота): ключ из `SpellMechanic.variants`.
@@ -231,6 +616,10 @@ export const castInputSchema = z
      * сдвиг сюда). Не прицел: прицел — цель атаки.
      */
     tokenCell: targetCellSchema.optional(),
+    /** Конечная клетка для «Телекинеза» и толчка «Магической руки». */
+    forceDestination: targetCellSchema.optional(),
+    /** «Телекинез». Высота над картой в футах после успешной проверки. */
+    forceElevationFeet: z.number().int().min(0).max(1000).optional(),
     /**
      * Метамагия и прочее, что чародей доплачивает очками к сотворению.
      * Годность и одну метамагию на заклинание проверяет служба.
@@ -246,16 +635,38 @@ export const castInputSchema = z
      * 1 + круг заклинания, проверяет служба.
      */
     sculptIds: z.array(z.uuid()).max(10).optional(),
+    /** Кого, кроме самого заклинателя, пропускает призматическая стена. */
+    wallPushSide: z.enum(['LEFT', 'RIGHT']).optional(),
+    wallSafeIds: z.array(z.uuid()).max(100).optional(),
     /** Ход властью ведущего — та же дверь, что и у удара. */
     override: z.boolean().optional(),
   })
   .refine(
     (v) => {
-      const aims = [v.targetId, v.cell, v.targetIds, v.destination, v.cells].filter(
+      if (
+        v.wishSpell &&
+        (v.spellCode !== 'wish' ||
+          v.followUp ||
+          v.followUpKind ||
+          v.preCombat ||
+          v.finishDelayedId ||
+          v.ritual)
+      )
+        return false;
+      const effectCode = v.wishSpell ?? v.spellCode;
+      if (v.revivalConfirmed && (!v.preCombat || longCastOf(v.spellCode)?.aim !== 'DEAD'))
+        return false;
+      if (v.instruction && !['suggestion', 'mass-suggestion', 'imprisonment'].includes(effectCode))
+        return false;
+      if (v.passengerId && (effectCode !== 'dimension-door' || !v.destination)) return false;
+      if (v.zoneId && effectCode !== 'dispel-magic') return false;
+      if (effectCode === 'dispel-magic' && (v.cell || v.cells || v.destination)) return false;
+      const aims = [v.targetId, v.cell, v.targetIds, v.destination, v.cells, v.zoneId].filter(
         (aim) => aim !== undefined,
       ).length;
       // Повтор без прицела — взрыв бусины, новый жар того же металла.
       const repeat = v.followUp === true || v.followUpKind !== undefined;
+      if (v.finishDelayedId) return aims === 0 && !repeat && !v.preCombat && !v.override;
       return aims === 1 || (repeat && aims === 0);
     },
     {
@@ -297,6 +708,8 @@ export const UNARMED_STRIKE = 'unarmed';
 
 /** Умения, которые сами по себе действие хода (а не прибавка к удару). */
 export const COMBAT_ABILITIES = [
+  'WILD_SHAPE',
+  'REVERT_WILD_SHAPE',
   'RAGE',
   'END_RAGE',
   'SECOND_WIND',
@@ -328,6 +741,23 @@ export const COMBAT_ABILITIES = [
   // Волна 5: невидимость в тени и сдвиг зоны заклинания (лунный луч, сфера, огоньки).
   'ONE_WITH_SHADOWS',
   'MOVE_ZONE',
+  'STORM_TARGETS',
+  'MISLEAD_SENSES',
+  'STRIKE_DOUBLE',
+  'SHAKE_AWAKE',
+  'END_DANCE',
+  'READ_THOUGHTS',
+  'DIRECT_COMPULSION',
+  'BREAK_ENCHANTMENT',
+  'COMPLETE_SUGGESTION',
+  'RELEASE_PRISON',
+  'RETURN_SOUL',
+  'DISMISS_BLINK',
+  'END_ETHEREAL',
+  'MOVE_ETHEREAL',
+  'FREE_MOVEMENT',
+  'CHANGE_WIND_FORM',
+  'CHANGE_SELF_FORM',
   'DIVINE_INTERVENTION',
   'GAZE_OF_TWO_MINDS',
   'GAZE_EXTEND',
@@ -336,8 +766,7 @@ export type CombatAbility = (typeof COMBAT_ABILITIES)[number];
 
 /**
  * На что открывается окно реакции (разбор умений §1.1): до броска,
- * бросок, исход, урон, после, движение. События волны 8в
- * (`castDeclared`, `readyTrigger`) заведёт она вместе с первым читателем.
+ * бросок, исход, урон, после, движение и объявление заклинания.
  */
 export const WINDOW_EVENTS = [
   'attackDeclared',
@@ -360,6 +789,7 @@ export const WINDOW_EVENTS = [
   'damagedBy',
   /** Нацелен «Волшебной стрелой» до бросков дротиков (волна 8б): «Щит». */
   'spellTargeted',
+  'castDeclared',
 ] as const;
 export type WindowEvent = (typeof WINDOW_EVENTS)[number];
 
@@ -368,6 +798,7 @@ export const REACTION_ABILITIES = [
   'PROTECTION',
   'CUTTING_WORDS',
   'INSPIRATION_DIE',
+  'RESISTANCE_DIE',
   'INDOMITABLE',
   'DEFLECT_MISSILES',
   'GIANT_KILLER',
@@ -389,6 +820,7 @@ export const REACTION_ABILITIES = [
   'DIVINE_CHOICE',
   /** «Адское возмездие» по нанёсшему урон (волна 8б). */
   'HELLISH_REBUKE',
+  'COUNTERSPELL',
 ] as const;
 export type ReactionAbility = (typeof REACTION_ABILITIES)[number];
 
@@ -453,7 +885,8 @@ export type ActionUnavailableReason = (typeof ACTION_UNAVAILABLE_REASONS)[number
 const actionInputSchema = z.object({
   target: z.enum(['NONE', 'CREATURE', 'ALLY_AND_FOE', 'ALLOCATE', 'AREA']),
   rangeFeet: z.number().int().min(0).nullable(),
-  options: z.array(z.string().min(1).max(64)).max(40),
+  // Друиду 8-го уровня доступно больше 40 обликов зверя.
+  options: z.array(z.string().min(1).max(64)).max(100),
   amount: z.object({ min: z.number().int().min(0), max: z.number().int().min(0) }).nullable(),
   area: z
     .object({
@@ -585,6 +1018,7 @@ export const reactionOptionSchema = z.object({
     .nullable(),
   /** Отражение снарядов: можно ли заранее выбрать «метнуть, если поймаю» (есть ци). */
   canThrowBack: z.boolean().optional(),
+  slotLevels: z.array(z.number().int().min(3).max(9)).min(1).max(7).optional(),
   /** Выбор вмешательства: коды заклинаний жреца и домена, из которых выбирает ведущий. */
   spells: z.array(z.string().min(1).max(64)).max(200).optional(),
   /** Отвечает только ведущий — выбор за ним по букве правила (вмешательство). */
@@ -653,6 +1087,7 @@ export const reactionAnswerSchema = z.object({
   ability: z.enum(REACTION_ABILITIES).nullable(),
   /** Отражение снарядов: метнуть пойманный снаряд за очко ци. */
   throwBack: z.boolean().optional(),
+  slotLevel: z.number().int().min(3).max(9).optional(),
   /**
    * Кого берёт ответ, если выбор за отвечающим: «Пёрышко» (ревью 5а) — до
    * пяти падающих по выбору заклинателя (служба берёт первые пять); выбор
@@ -856,6 +1291,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('ATTACK'),
+    wallCell: targetCellSchema.optional(),
     /** Подпись, если перевода на языке зрителя нет: предмет, придуманный
      * игроком, и события, записанные до `weaponNames`. */
     weaponName: z.string().min(1).max(120),
@@ -996,6 +1432,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('DAMAGE'),
+    wallCell: targetCellSchema.optional(),
     /**
      * Нет вовсе у ручного урона ведущего: костей не бросали, записи
      * броска для них нет — а хранить в базе готовую подпись вроде
@@ -1067,6 +1504,27 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('CAST'),
+    travelCell: targetCellSchema.optional(),
+    familiarity: z.enum(TELEPORT_KNOWLEDGE).optional(),
+    travelResult: z.enum(['accurate', 'off', 'similar', 'outside']).optional(),
+    travelRolls: z.array(z.number().int().min(1).max(100)).optional(),
+    stoppedTurns: z.number().int().min(2).max(5).optional(),
+    waterGallons: z.number().int().positive().optional(),
+    waterFeet: z.number().int().positive().optional(),
+    wishSpell: wishSpellSchema.optional(),
+    spectrum: z
+      .array(z.object({ targetId: z.uuid(), rays: z.array(z.number().int().min(1).max(7)).max(2) }))
+      .optional(),
+    slowRoll: z.number().int().min(1).max(20).optional(),
+    delayedComplete: z.literal(true).optional(),
+    preCombat: z.literal(true).optional(),
+    copyId: z.uuid().optional(),
+    conjure: conjureChoice.optional(),
+    ritual: z.literal(true).optional(),
+    castingMinutes: z.number().int().positive().optional(),
+    wardTypes: z.array(z.enum(WARD_TYPES)).max(5).optional(),
+    /** След «Неприметного»: остаётся ли материальный компонент для наблюдателя. */
+    subtle: z.enum(['NO_COMPONENTS', 'MATERIAL']).optional(),
     /**
      * Код, а не название: приложение трёхъязычное, и подпись строки
      * фронт берёт из справочника на языке стола — как он делает это со
@@ -1128,7 +1586,9 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
      * силовой клетки, купол хижины не вместил стоящих (`OVERFULL`). Ячейка
      * и действие потрачены.
      */
-    fizzled: z.enum(['ANTIMAGIC', 'OCCUPIED', 'TELEPORT_HELD', 'OVERFULL']).optional(),
+    fizzled: z
+      .enum(['ANTIMAGIC', 'OCCUPIED', 'TELEPORT_HELD', 'OVERFULL', 'COUNTERSPELL'])
+      .optional(),
     /** На кого легло следствие заклинания (провалившие спасбросок, задетые атакой). */
     affectedIds: z.array(z.uuid()).max(40).optional(),
     /** Временные хиты («Ложная жизнь») — кому и сколько. */
@@ -1163,6 +1623,28 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     followUp: z.boolean().optional(),
     /** Вид повтора (волна 8б). */
     followUpKind: z.enum(FOLLOW_UP_KINDS).optional(),
+    /** Высота после успешного принудительного перемещения. */
+    forceElevationFeet: z.number().int().min(0).max(1000).optional(),
+    dispelledMagic: z.string().min(1).max(64).optional(),
+    /** Каждое заклинание выше круга рассеивания требует своей проверки. */
+    dispelChecks: z
+      .array(
+        z.object({
+          spellCode: z.string().min(1).max(64),
+          dc: z.number().int().min(10).max(19),
+          check: checkSchema,
+          success: z.boolean(),
+        }),
+      )
+      .optional(),
+    /** Встречные проверки при принудительном перемещении существа. */
+    forceContest: z
+      .object({
+        check: checkSchema,
+        opposed: checkSchema,
+        success: z.boolean(),
+      })
+      .optional(),
     /** Эффекты, снятые по метке или как снижение максимума хитов (волна 8б). */
     removedEffects: z
       .array(
@@ -1332,7 +1814,7 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     spellCode: z.string().min(1).max(64).optional(),
     success: z.boolean(),
   }),
-  z.object({ kind: z.literal('END_TURN') }),
+  z.object({ kind: z.literal('END_TURN'), blinkRoll: z.number().int().min(1).max(20).optional() }),
   z.object({
     kind: z.literal('ABILITY'),
     ability: z.enum([...COMBAT_ABILITIES, ...BASIC_ACTIONS]),
@@ -1385,6 +1867,14 @@ export const encounterEventPayloadSchema = z.discriminatedUnion('kind', [
     ability: z.enum(REACTION_ABILITIES),
     featureCode: z.string().min(1).max(64).nullable(),
     value: z.number().int().optional(),
+    counter: z
+      .object({
+        slotLevel: z.number().int().min(3).max(9),
+        outcome: z.enum(['SUCCESS', 'FAILURE', 'INTERRUPTED']),
+        dc: z.number().int().optional(),
+        check: checkSchema.optional(),
+      })
+      .optional(),
   }),
   /**
    * Продолжение окна реакции не удалось: операция не сыграна, сцена

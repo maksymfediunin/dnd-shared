@@ -95,6 +95,27 @@ const EXTRA_ATTACK: MechanicRecord = {
  * — порядок кнопок в списке доступных действий.
  */
 export const FEATURE_MECHANICS: Readonly<Record<string, MechanicRecord>> = {
+  'pact-of-the-chain': {
+    facets: [{ kind: 'spellGrant', spell: 'find-familiar', slot: 'none', ritual: true }],
+  },
+  'wild-shape-cr-1-4-or-below-no-flying-or-swim-speed': {
+    facets: [
+      {
+        kind: 'action',
+        ability: 'WILD_SHAPE',
+        economy: 'ACTION',
+        resource: 'WILD_SHAPE',
+        applies: 'WILD_SHAPE',
+        input: { target: 'NONE' },
+      },
+      {
+        kind: 'action',
+        ability: 'REVERT_WILD_SHAPE',
+        economy: 'BONUS_ACTION',
+        requiresEffect: 'WILD_SHAPE',
+      },
+    ],
+  },
   rage: {
     facets: [
       {

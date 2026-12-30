@@ -7,6 +7,7 @@ import {
   attackDiceFrom,
   creatureTypeOf,
   distributeHealPool,
+  divineWordConditions,
   endsOnDamageBy,
   hasSpellEffect,
   repeatSaveOf,
@@ -17,7 +18,10 @@ import {
   saveAdvantageSources,
   saveBonusFrom,
   speedWithEffects,
+  spellAreaSizeFeet,
+  spellCheckMods,
   spellConditionEffects,
+  spellDurationAtSlot,
   spellEffectSummary,
   spellMechanic,
   spellMechanicFor,
@@ -28,6 +32,7 @@ import {
   weaponDamageFrom,
   weaponDiceAtSlot,
 } from './spell-mechanics.js';
+import { type TargetInfo, targetVerdict } from './spell-targets.js';
 
 const on = (spellCode: string, data?: unknown) => ({ code: SPELL_EFFECT_CODE, spellCode, data });
 
@@ -88,6 +93,9 @@ describe('механика заклинаний', () => {
     expect(saveAdvantageFrom([on('haste')], 'dexterity')).toBe('ADVANTAGE');
     expect(saveAdvantageFrom([on('haste')], 'wisdom')).toBe('NONE');
     expect(saveBonusFrom([on('warding-bond')])).toBe(1);
+    expect(saveBonusFrom([on('slow')], 'dexterity')).toBe(-2);
+    expect(saveBonusFrom([on('slow'), on('warding-bond')], 'dexterity')).toBe(-1);
+    expect(saveBonusFrom([on('slow')], 'wisdom')).toBe(0);
   });
 
   it('число целей растёт кругом ячейки', () => {
@@ -257,36 +265,47 @@ describe('пустые записи', () => {
   // Волна 5: туман, «Тьма» и облако получили свойства зоны, а заклинания
   // «по существу, которое вы видите» — поле `seen` (план волны 5, §5.2,
   // решение 14). Прочего у них по-прежнему нет.
-  it('8 заклинаний, которые целиком считают поля SRD и код, — с записью {}', () => {
+  it('5 заклинаний, которые целиком считают поля SRD и код, — с записью {}', () => {
     for (const code of [
       'circle-of-death',
-      'cure-wounds',
       'fireball',
       'inflict-wounds',
       'lightning-bolt',
-      'sleep',
-      'spare-the-dying',
       'thunderwave',
     ]) {
       expect(SPELL_MECHANICS[code], code).toEqual({});
     }
   });
 
-  it('волна 5: у тумана, «Тьмы» и облака — только зона, у трёх «видимых» — только seen', () => {
+  it('волна 5: у тумана, «Тьмы» и облака — только зона, у двух «видимых» — только seen', () => {
     // Волна 5б: туман — `fog`, его снимает «Уничтожение воды».
+    expect(spellAreaSizeFeet('fog-cloud', 20, 1, 3)).toBe(60);
+    expect(spellAreaSizeFeet('fireball', 20, 3, 5)).toBe(20);
     expect(SPELL_MECHANICS['fog-cloud']).toEqual({
+      areaFeetPerSlot: 20,
       zone: { obscure: 'HEAVY', dispersedBy: 'WIND', fog: true },
     });
     expect(SPELL_MECHANICS.darkness).toEqual({
       zone: { obscure: 'HEAVY', magicalDarkness: true },
     });
     expect(SPELL_MECHANICS['stinking-cloud']).toEqual({
-      zone: { obscure: 'HEAVY', dispersedBy: 'WIND' },
+      zone: { on: ['START'], obscure: 'HEAVY', dispersedBy: 'WIND' },
     });
-    for (const code of ['healing-word', 'hunters-mark', 'poison-spray']) {
+    for (const code of ['hunters-mark', 'poison-spray']) {
       expect(SPELL_MECHANICS[code], code).toEqual({ seen: 'TARGET' });
     }
   });
+});
+
+it('проклятие даёт помеху проверкам характеристики, в том числе навыкам, без указания оппонента', () => {
+  const effects = [
+    { code: SPELL_EFFECT_CODE, spellCode: 'bestow-curse', data: { variant: 'dex' } },
+  ];
+  expect(spellCheckMods(effects, { ability: 'dexterity', skill: 'stealth' }).advantage).toEqual([
+    'DISADVANTAGE',
+  ]);
+  expect(spellCheckMods(effects, { ability: 'dexterity' }).advantage).toEqual(['DISADVANTAGE']);
+  expect(spellCheckMods(effects, { ability: 'wisdom', skill: 'perception' }).advantage).toEqual([]);
 });
 
 describe('источники преимущества спасброска', () => {
@@ -444,9 +463,95 @@ describe('волна 1б: записи по букве SRD', () => {
     });
   });
 
-  // Ступени «Божественного слова» — волна 8 (`hpTiers`); до неё текст
-  // ведущему обязан хотя бы не путать «оглохла» с «ошеломлена».
-  it('«Божественное слово»: при ≤50 хитов — оглохла, а не ошеломлена', () => {
-    expect(spellMechanic('divine-word')?.gm).toMatch(/≤50 хп оглохла 1 мин/);
+  it('«Освящение» накладывает испуг только при срабатывании зоны', () => {
+    const courage = spellMechanicFor('hallow', 'courage');
+    const fear = spellMechanicFor('hallow', 'fear');
+    expect(hasSpellEffect(courage)).toBe(false);
+    expect(hasSpellEffect(fear)).toBe(false);
+    expect(fear?.zone).toMatchObject({ on: ['ENTER', 'START'], conditions: ['frightened'] });
+  });
+
+  it('«Божественное слово» задаёт одну ступень по текущим хитам и отдельный порог смерти', () => {
+    expect(spellMechanic('divine-word')?.killThreshold).toBe(20);
+    expect(divineWordConditions(20)).toBeNull();
+    expect(divineWordConditions(30)).toEqual({
+      codes: ['deafened', 'blinded', 'stunned'],
+      rounds: 600,
+    });
+    expect(divineWordConditions(40)).toEqual({ codes: ['deafened', 'blinded'], rounds: 100 });
+    expect(divineWordConditions(50)).toEqual({ codes: ['deafened'], rounds: 10 });
+    expect(divineWordConditions(51)).toBeNull();
+  });
+});
+
+describe('Ограничения целей и последствия выбора варианта', () => {
+  const target: TargetInfo = {
+    type: 'humanoid',
+    intelligence: 10,
+    armored: false,
+    immuneToCharm: false,
+    hears: true,
+    seesCaster: true,
+  };
+  it.each([
+    'sleep',
+    'hypnotic-pattern',
+    'modify-memory',
+    'irresistible-dance',
+    'compulsion',
+    'suggestion',
+    'mass-suggestion',
+  ])('%s не действует при иммунитете к очарованию', (code) => {
+    const rule = spellMechanic(code);
+    expect(targetVerdict(rule, target)).toBe('ALLOWED');
+    expect(targetVerdict(rule, { ...target, immuneToCharm: true })).toBe('NO_EFFECT');
+  });
+  it.each(['compulsion', 'suggestion', 'mass-suggestion'])('%s требует слуха', (code) => {
+    expect(targetVerdict(spellMechanic(code), { ...target, hears: false })).toBe('NO_EFFECT');
+  });
+  it.each(['cure-wounds', 'healing-word', 'spare-the-dying'])(
+    '%s не действует на нежить и конструктов',
+    (code) => {
+      const rule = spellMechanic(code);
+      expect(targetVerdict(rule, target)).toBe('ALLOWED');
+      for (const type of ['undead', 'construct'])
+        expect(targetVerdict(rule, { ...target, type })).toBe('NO_EFFECT');
+    },
+  );
+  it('«Сон» не действует на нежить независимо от её иммунитетов', () => {
+    expect(targetVerdict(spellMechanic('sleep'), { ...target, type: 'undead' })).toBe('NO_EFFECT');
+  });
+  it.each(['blinded', 'deafened'])(
+    'повторный спасбросок сохраняется для варианта %s',
+    (variant) => {
+      expect(repeatSaveOf(spellMechanicFor('blindness-deafness', variant))).toEqual({ at: 'END' });
+    },
+  );
+});
+
+describe('Срок при повышении круга', () => {
+  it.each([
+    ['bestow-curse', 4, 'Up to 10 minutes', true],
+    ['bestow-curse', 5, '8 hours', false],
+    ['bestow-curse', 6, '8 hours', false],
+    ['bestow-curse', 7, '24 hours', false],
+    ['bestow-curse', 9, 'Until dispelled', false],
+    ['major-image', 6, 'Until dispelled', false],
+    ['dominate-beast', 5, 'Up to 10 minutes', true],
+    ['dominate-beast', 6, 'Up to 1 hour', true],
+    ['dominate-beast', 7, 'Up to 8 hours', true],
+    ['dominate-person', 6, 'Up to 10 minutes', true],
+    ['dominate-person', 7, 'Up to 1 hour', true],
+    ['dominate-person', 8, 'Up to 8 hours', true],
+    ['dominate-monster', 9, 'Up to 8 hours', true],
+  ] as const)('%s, круг %i', (code, slot, duration, concentration) => {
+    expect(spellDurationAtSlot(code, slot)).toEqual({ duration, concentration });
+  });
+  it('не меняет начальные круги и посторонние заклинания', () => {
+    expect(spellDurationAtSlot('bestow-curse', 3)).toBeNull();
+    expect(spellDurationAtSlot('major-image', 5)).toBeNull();
+    expect(spellDurationAtSlot('dominate-beast', 4)).toBeNull();
+    expect(spellDurationAtSlot('dominate-person', 5)).toBeNull();
+    expect(spellDurationAtSlot('haste', 9)).toBeNull();
   });
 });

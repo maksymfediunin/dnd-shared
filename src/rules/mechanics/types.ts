@@ -281,6 +281,8 @@ export interface OnHitFacet extends Conditional {
 
 /** Эффекты со своей записью в `EFFECT_MECHANICS`. Код совпадает с `activeEffects` ответа. */
 export type EffectCode =
+  | 'WILD_SHAPE'
+  | 'FAMILIAR'
   | 'RAGE'
   | 'FRENZY'
   | 'RECKLESS'
@@ -446,6 +448,8 @@ export interface SpellGrantFacet {
   slot: 'none' | 'pact';
   /** Неограниченно — без счётчика. */
   atWill?: true;
+  /** Договор цепи: отдельный ритуал вне боя. */
+  ritual?: true;
   selfOnly?: true;
   noMaterial?: true;
   castLevel?: number;
@@ -512,7 +516,7 @@ export type ReactionEffect =
   | { reduceDamage: { sides: number; plus: readonly Amount[] }; catchMissile?: true }
   | { setHp: 1 }
   | { attack: 'attacker' | 'mover' }
-  | { castSpell: 'shield' | 'feather-fall' | 'hellish-rebuke' }
+  | { castSpell: 'shield' | 'feather-fall' | 'hellish-rebuke' | 'counterspell' }
   /** Урон падения меньше на число («Медленное падение» — 5 × уровень монаха). */
   | { reduceFallDamage: Amount }
   /** Переброс малых костей урона своего заклинания (усиленное). */

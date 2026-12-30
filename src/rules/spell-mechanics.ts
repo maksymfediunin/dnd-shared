@@ -1,6 +1,7 @@
 import type { AbilityCode } from '../enums/character.js';
 import type { ConditionCode } from '../enums/conditions.js';
 import type { AdvantageMode } from '../enums/dice.js';
+import type { SizeCategory } from '../enums/size.js';
 import { isAlly } from './combat.js';
 import { type AdvantageEffect, type ConditionEffects, combineAdvantage } from './conditions.js';
 import { SPELL_MECHANICS } from './spell-mechanics.data.js';
@@ -19,6 +20,7 @@ import { SPELL_MECHANICS } from './spell-mechanics.data.js';
  * остаётся ведущему.
  */
 export interface SpellModifiers {
+  mobility?: 'alter' | 'ethereal' | 'freedom' | 'gas' | 'jump' | 'climb' | 'water' | 'wind';
   acBonus?: number;
   /** Вычитается из КД («Замедление»). */
   acPenalty?: number;
@@ -40,6 +42,7 @@ export interface SpellModifiers {
   resistances?: string[];
   /** Плоская прибавка к спасброскам («Охранная связь» +1). */
   saveBonus?: number;
+  saveByAbility?: Partial<Record<AbilityCode, number>>;
   /** `incoming` — только от атакующих этих типов существ («Защита от добра и зла»). */
   incomingFrom?: string[];
   /**
@@ -85,11 +88,14 @@ export interface SpellModifiers {
   // Волна 8а (план w8, §3.1): проверки, иммунитеты, урон Силой, лечение.
   /** Преимущество к проверкам этих характеристик носителя; `ALL` — всех («Предвидение»). */
   checkAdvantage?: (AbilityCode | 'ALL')[];
+  abilityCheckDisadvantage?: AbilityCode[];
   /**
    * Помеха к проверкам этих навыков, кроме как против наложившего
    * («Порабощение»: Внимательность — ко всем, кроме заклинателя).
    */
   checkDisadvantage?: string[];
+  /** Раздор даёт помеху всем проверкам, даже без цели. */
+  allChecksDisadvantage?: boolean;
   /** Прибавка к проверкам навыков («Бесследное передвижение» — Скрытность +10). */
   checkBonus?: Record<string, number>;
   /** Кость к одной проверке характеристики («Указание» 1к4); тратится на ней. */
@@ -133,6 +139,10 @@ export type EffectTag = 'curse' | 'disease' | 'poison' | 'charm' | 'feeblemind';
 
 /** Виды повтора, пока заклинание держится (р. 2 плана w8; 8в добавит свои). */
 export const FOLLOW_UP_KINDS = [
+  'GAZE',
+  'RESHAPE',
+  /** Повторная попытка удержать или переместить существо. */
+  'TELEKINESIS',
   /** Атака заклинанием снова («Огненный клинок», «Вампирское прикосновение»). */
   'REPEAT_ATTACK',
   /** Бросок пламени — атака, и заклинание кончается («Сотворение пламени»). */
@@ -333,6 +343,8 @@ export interface LightSpec {
 
 /** Статические свойства зоны (план волны 5, §3.1). */
 export interface ZoneProps {
+  /** Направление течения в клетках «Управления водой». */
+  flow?: 'north' | 'east' | 'south' | 'west';
   /** Срабатывания; нет — зона без срабатываний (туман, «Тишина»). */
   on?: readonly ZoneTrigger[];
   /** Срабатывает и при сотворении на тех, кто уже внутри. */
@@ -452,7 +464,9 @@ export interface ZoneProps {
    * (`OUT`, «Силовая клетка») или везде, включая внутри (нет поля — помехи
    * «Освящения», антимагия). `save` — спасбросок на попытку выйти.
    */
-  noTeleport?: { direction?: 'IN' | 'OUT'; save?: AbilityCode };
+  noTeleport?: { direction?: 'IN' | 'OUT'; save?: AbilityCode; only?: readonly string[] };
+  /** Дополнительный эффект «Освящения» на существа внутри. */
+  energy?: { type: string; kind: 'protection' | 'vulnerability' };
   /** Срабатывания — только по существам этих типов («Запрет»). */
   typeFilter?: readonly string[];
   /** Следствия по кругам от сотворения, в начале хода заклинателя («Буря возмездия»). */
@@ -564,6 +578,8 @@ export interface ZoneRound {
 export interface SpellMechanic {
   /** Фишек-целей: `base` на своём круге, `perSlot` — за каждый круг ячейки выше. */
   targets?: { base: number; perSlot?: number };
+  /** Прибавка к размеру области за каждый круг выше базового. */
+  areaFeetPerSlot?: number;
   /**
    * Лучи и дротики: каждый — отдельный бросок своей кости по цели,
    * которую заклинатель выбирает лучу. Число — от круга ячейки или
@@ -597,6 +613,8 @@ export interface SpellMechanic {
    */
   repeatSave?: boolean | AbilityCode | SpellRepeatSave;
   until?: SpellUntil;
+  /** Правило, определяющее поведение цели в начале её хода. */
+  mindTurn?: 'command' | 'confusion' | 'fear';
   /**
    * Следствие включается не сразу: «Верный удар» даёт преимущество на
    * СЛЕДУЮЩЕМ ходу заклинателя, а в ход сотворения не действует.
@@ -628,6 +646,8 @@ export interface SpellMechanic {
    */
   targetFilter?: {
     types?: string[];
+    /** Для послания с животным нужен именно крошечный зверь. */
+    size?: SizeCategory;
     maxInt?: number;
     /** Интеллект ниже — не действует («Жуткий смех»: 4 и ниже). */
     minInt?: number;
@@ -688,6 +708,8 @@ export interface SpellMechanic {
   /** Срабатывания на носителе. */
   trigger?: SpellTrigger[];
   /** Метки эффекта — по ним снимают (р. 18 плана w8). */
+  /** Отдельная механика управления или чтения мыслей требует эффекта на цели. */
+  control?: true;
   effectTags?: EffectTag[];
   /** Урон не опускает хиты цели ниже этого («Вред» — 1). */
   damageFloor?: 1;
@@ -726,6 +748,9 @@ export interface SpellMechanic {
   hpThreshold?: number;
   /** Убивает цель с текущими хитами не выше этого («Слово силы: смерть»). */
   killThreshold?: number;
+  /** Перенос на другой план. Временный эффект хранится у изгнанной цели. */
+  bonusDash?: boolean;
+  planar?: 'BLINK' | 'BANISHMENT' | 'MAZE' | 'DIVINE_WORD' | 'SHIFT';
   /** Атакующий носителя проходит спасбросок Мудрости, иначе атака теряется. */
   sanctuary?: boolean;
   /** Сотворяется реакцией — вне своего хода, тратит реакцию. */
@@ -893,7 +918,12 @@ export function hasSpellEffect(mechanic: SpellMechanic | null): boolean {
     mechanic !== null &&
     // Внебоевое следа на фишке не оставляет (р. 4 плана w8).
     mechanic.outOfCombat === undefined &&
-    ((mechanic.conditions?.length ?? 0) > 0 ||
+    (mechanic.control ||
+      mechanic.planar === 'MAZE' ||
+      mechanic.planar === 'BLINK' ||
+      mechanic.bonusDash ||
+      mechanic.mindTurn !== undefined ||
+      (mechanic.conditions?.length ?? 0) > 0 ||
       (mechanic.modifiers !== undefined && Object.keys(mechanic.modifiers).length > 0) ||
       mechanic.repeatSave === true ||
       mechanic.repeatSave !== undefined ||
@@ -930,6 +960,51 @@ export function hasSpellEffect(mechanic: SpellMechanic | null): boolean {
       mechanic.weaponEnchant !== undefined ||
       (mechanic.endsOn?.length ?? 0) > 0)
   );
+}
+
+/** Изменения срока и концентрации при повышении круга. null оставляет данные справочника. */
+export function spellDurationAtSlot(
+  code: string,
+  slotLevel: number | null,
+): { duration: string; concentration: boolean } | null {
+  if (slotLevel === null) return null;
+  if (code === 'mass-suggestion' && slotLevel >= 7) {
+    return {
+      duration: slotLevel >= 9 ? '366 days' : slotLevel === 8 ? '30 days' : '10 days',
+      concentration: false,
+    };
+  }
+  const permanent = spellMechanic(code)?.permanentFromSlot;
+  if (permanent !== undefined && slotLevel >= permanent) {
+    return { duration: 'Until dispelled', concentration: false };
+  }
+  if (code === 'bestow-curse') {
+    if (slotLevel >= 9) return { duration: 'Until dispelled', concentration: false };
+    if (slotLevel >= 5)
+      return { duration: slotLevel >= 7 ? '24 hours' : '8 hours', concentration: false };
+    if (slotLevel === 4) return { duration: 'Up to 10 minutes', concentration: true };
+  }
+  if (code === 'dominate-beast' || code === 'dominate-person' || code === 'dominate-monster') {
+    const eightHoursAt = code === 'dominate-beast' ? 7 : code === 'dominate-person' ? 8 : 9;
+    if (slotLevel >= eightHoursAt) return { duration: 'Up to 8 hours', concentration: true };
+    if (slotLevel === eightHoursAt - 1) return { duration: 'Up to 1 hour', concentration: true };
+    if (code !== 'dominate-monster' && slotLevel === eightHoursAt - 2) {
+      return { duration: 'Up to 10 minutes', concentration: true };
+    }
+  }
+  return null;
+}
+
+/** Размер области на карте и в предпросмотре выбранной ячейки. */
+export function spellAreaSizeFeet(
+  code: string,
+  baseFeet: number | null,
+  spellLevel: number,
+  slotLevel: number | null,
+): number | null {
+  if (baseFeet === null) return null;
+  const above = Math.max(0, (slotLevel ?? spellLevel) - spellLevel);
+  return baseFeet + (spellMechanic(code)?.areaFeetPerSlot ?? 0) * above;
 }
 
 /**
@@ -1140,11 +1215,14 @@ export function armorClassWithEffects(base: number, effects: readonly SpellEffec
 
 /** Скорость с заклинаниями: прибавки, затем множители («Ускорение» ×2, «Замедление» ×½). */
 export function speedWithEffects(speed: number, effects: readonly SpellEffectRow[]): number {
-  let feet = speed;
+  const active = activeSpellModifiers(effects);
+  const freedom = active.some(({ modifiers }) => modifiers.mobility === 'freedom');
+  const cloud = active.find(({ modifiers }) => ['gas', 'wind'].includes(modifiers.mobility ?? ''));
+  let feet = cloud?.modifiers.speeds?.fly ?? speed;
   let factor = 1;
-  for (const { modifiers } of activeSpellModifiers(effects)) {
-    feet += modifiers.speedBonusFeet ?? 0;
-    factor *= modifiers.speedMultiplier ?? 1;
+  for (const { modifiers } of active) {
+    feet += Math.max(freedom ? 0 : -Infinity, modifiers.speedBonusFeet ?? 0);
+    factor *= Math.max(freedom ? 1 : 0, modifiers.speedMultiplier ?? 1);
   }
   return Math.max(0, Math.floor(feet * factor));
 }
@@ -1445,9 +1523,10 @@ export function heldOnCaster(mechanic: SpellMechanic | null): boolean {
 }
 
 /** Плоская прибавка к спасброскам от заклинаний. */
-export function saveBonusFrom(effects: readonly SpellEffectRow[]): number {
+export function saveBonusFrom(effects: readonly SpellEffectRow[], ability?: AbilityCode): number {
   return activeSpellModifiers(effects).reduce(
-    (sum, { modifiers }) => sum + (modifiers.saveBonus ?? 0),
+    (sum, { modifiers }) =>
+      sum + (modifiers.saveBonus ?? 0) + (ability ? (modifiers.saveByAbility?.[ability] ?? 0) : 0),
     0,
   );
 }
@@ -1650,6 +1729,8 @@ export function spellCheckMods(
     const [active] = activeSpellModifiers([effect]);
     if (!active) return;
     const m = active.modifiers;
+    if (m.allChecksDisadvantage || m.abilityCheckDisadvantage?.includes(check.ability))
+      out.advantage.push('DISADVANTAGE');
     if (m.checkAdvantage?.some((code) => code === 'ALL' || code === check.ability)) {
       out.advantage.push('ADVANTAGE');
     }
@@ -1668,4 +1749,60 @@ export function spellCheckMods(
     if (m.checkDice) out.dice.push({ spellCode: active.spellCode, dice: m.checkDice, effectIndex });
   });
   return out;
+}
+
+/** Подготовленные эффекты, которые руна умеет автономно разрешить
+ * при входе. Предметы и атаки с отдельным броском сюда не входят. */
+export const GLYPH_STORED_SPELLS: readonly string[] = [
+  'fireball',
+  'shatter',
+  'circle-of-death',
+  'flame-strike',
+  'sacred-flame',
+  'poison-spray',
+  'finger-of-death',
+  'hold-person',
+  'hold-monster',
+  'blindness-deafness',
+  'hideous-laughter',
+  'haste',
+  'invisibility',
+  'greater-invisibility',
+  'shield-of-faith',
+  'protection-from-evil-and-good',
+  'fly',
+  'jump',
+  'longstrider',
+  'barkskin',
+  'spider-climb',
+  'freedom-of-movement',
+];
+
+/** После провала спасброска действует ровно одна ступень. Смерть разбирает killThreshold. */
+export function divineWordConditions(
+  hp: number,
+): { codes: ConditionCode[]; rounds: number } | null {
+  if (hp <= 20 || hp > 50) return null;
+  if (hp <= 30) return { codes: ['deafened', 'blinded', 'stunned'], rounds: 600 };
+  if (hp <= 40) return { codes: ['deafened', 'blinded'], rounds: 100 };
+  return { codes: ['deafened'], rounds: 10 };
+}
+
+/** Уже выбранное поведение, общее для всех клиентов до конца хода. */
+export interface MindTurn {
+  kind:
+    | 'halt'
+    | 'grovel'
+    | 'drop'
+    | 'flee'
+    | 'approach'
+    | 'other'
+    | 'fear'
+    | 'wander'
+    | 'idle'
+    | 'strike'
+    | 'normal';
+  roll?: number;
+  direction?: number;
+  targetId?: string;
 }

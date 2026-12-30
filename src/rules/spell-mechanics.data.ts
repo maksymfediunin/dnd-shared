@@ -19,16 +19,26 @@ const HALLOW_ZONE: ZoneProps = {
   guards: [{ types: OUTSIDER_TYPES, conditions: CHARM_FEAR, cures: true }],
 };
 
-/** Тип круга — и прямой, и обращённый (держит внутри). Обращённый защиты снаружи не даёт — ponytail. */
+/** Тип круга — и прямой, и обращённый (держит внутри). Направление определяет защищаемую сторону. */
 const MAGIC_CIRCLE_VARIANTS: SpellVariant[] = OUTSIDER_TYPES.flatMap((type) => [
   {
     key: type,
     zone: {
       barrier: { crossing: 'IN', only: [type] },
+      noTeleport: { direction: 'IN', save: 'charisma', only: [type] },
+      heightFeet: 20,
       guards: [{ types: [type], conditions: CHARM_FEAR, incomingDisadvantage: true }],
     },
   },
-  { key: `${type}-reverse`, zone: { barrier: { crossing: 'OUT', only: [type] } } },
+  {
+    key: `${type}-reverse`,
+    zone: {
+      barrier: { crossing: 'OUT', only: [type] },
+      noTeleport: { direction: 'OUT', save: 'charisma', only: [type] },
+      heightFeet: 20,
+      guards: [{ types: [type], conditions: CHARM_FEAR, incomingDisadvantage: true }],
+    },
+  },
 ]);
 
 /** Тип существ и вид урона «Запрета»: один тип или все пять. */
@@ -39,6 +49,18 @@ const FORBIDDANCE_VARIANTS: SpellVariant[] = ['radiant', 'necrotic'].flatMap((da
     zone: { typeFilter: type === 'all' ? OUTSIDER_TYPES : [type] },
   })),
 );
+
+/** Пролёт длиннее 20 футов требует опор и половины длины панелей. */
+function stonePanels(thin: boolean, supported: boolean): WallSpec {
+  const feet = (thin ? 20 : 10) / (supported ? 2 : 1);
+  return {
+    lengthFeet: feet * 10,
+    ...(supported
+      ? {}
+      : { opaque: true as const, blocksMove: true as const, encloses: true as const }),
+    sections: { feet, ac: 15, hp: thin ? 90 : 180 },
+  };
+}
 
 const ICE_WALL: WallSpec = {
   lengthFeet: 100,
@@ -78,7 +100,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       'Время сотворения 1 минута, срок 8 часов; только оповещение о входе — разведка и охрана лагеря, следствий в бою нет.',
   },
   'alter-self': {
-    gm: 'Выбор формы: водная адаптация, смена внешности или природное оружие 1d6 (+1 к атаке и урону) — решает ведущий',
+    selfOnly: true,
+    variants: [
+      { key: 'aquatic', modifiers: { mobility: 'alter' } },
+      { key: 'appearance', modifiers: { mobility: 'alter' } },
+      { key: 'slashing', modifiers: { mobility: 'alter' } },
+      { key: 'piercing', modifiers: { mobility: 'alter' } },
+      { key: 'bludgeoning', modifiers: { mobility: 'alter' } },
+    ],
   },
   'animal-friendship': {
     seen: 'TARGET',
@@ -90,16 +119,20 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'animal-messenger': {
     seen: 'TARGET',
+    targetFilter: { types: ['beast'], size: 'TINY' },
     outOfCombat: 'Доставка сообщения зверем за 24 часа — сюжетное, на поле боя следствий нет.',
   },
-  'animal-shapes': { seen: 'TARGET', gm: 'Превращает согласных существ в зверей CR ≤4 — ведущий' },
+  'animal-shapes': {
+    followUps: [{ kind: 'RESHAPE', economy: 'ACTION', laterTurns: true }],
+    notSelf: true,
+    targets: { base: 20 },
+    seen: 'TARGET',
+  },
   'animate-dead': {
     point: true,
-    gm: 'Поднимает скелета или зомби под контроль заклинателя — ведущий добавляет вручную',
   },
   'animate-objects': {
     point: true,
-    gm: 'Оживляет до десяти предметов как существ под контролем заклинателя — ведущий добавляет их по таблице размеров',
   },
   'antilife-shell': {
     // Барьер ходит с заклинателем; вдавил его в живого — заклинание кончилось.
@@ -118,7 +151,12 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     zone: { aura: 10, antimagic: true },
   },
   'antipathy-sympathy': {
-    gm: 'Аура притяжения/отторжения для указанного вида существ: Мдр-спасбросок, при антипатии испуг, повтор спасброска при выходе из зоны',
+    control: true,
+    override: { saveAbility: 'wisdom', area: null },
+    variants: [
+      { key: 'antipathy', conditions: ['frightened'], repeatSave: true },
+      { key: 'sympathy', repeatSave: true },
+    ],
   },
   'arcane-eye': {
     outOfCombat:
@@ -126,10 +164,16 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'arcane-hand': {
     seen: 'POINT',
-    point: true,
-    gm: 'Рука силы (КД 20, хиты = макс. хитам заклинателя): бонусным действием кулак (атака заклинанием, 4d8 силы), толчок, захват (удар 2d6+мод.) или заслон; ведущий управляет вручную',
+    zone: { token: {} },
+    followUps: [{ kind: 'TOKEN_ATTACK', economy: 'BONUS_ACTION', moveFeet: 60, laterTurns: true }],
+    override: {
+      attackType: 'MELEE',
+      damageType: 'force',
+      damageAtSlotLevel: { '5': '4d8', '6': '6d8', '7': '8d8', '8': '10d8', '9': '12d8' },
+    },
   },
   'arcane-lock': {
+    point: true,
     outOfCombat:
       'Запирает дверь (СЛ взлома +10) — двери и замки на сцене не моделируются, разведка.',
   },
@@ -156,7 +200,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     seen: 'TARGET',
     targets: { base: 1, perSlot: 1 },
     conditions: ['incapacitated'],
-    gm: 'Цель убирается с поля (демиплан); если родом из другого плана и концентрация держится минуту — не возвращается',
+    planar: 'BANISHMENT',
   },
   barkskin: { modifiers: { acMinimum: 16 } },
   'beacon-of-hope': {
@@ -164,17 +208,39 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     // «Any number of creatures» — потолок входа.
     targets: { base: 20 },
   },
-  // Метка проклятия — её снимает «Снятие проклятия» (8б); следствия — 8в.
   'bestow-curse': {
     effectTags: ['curse'],
-    gm: 'Варианты «действие» (спасбросок Мдр или потеря хода) и «некротический урон» (+1к8 от заклинателя) — ведущий',
     variants: [
-      { key: 'str', modifiers: { saveDisadvantage: ['strength'] } },
-      { key: 'dex', modifiers: { saveDisadvantage: ['dexterity'] } },
-      { key: 'con', modifiers: { saveDisadvantage: ['constitution'] } },
-      { key: 'int', modifiers: { saveDisadvantage: ['intelligence'] } },
-      { key: 'wis', modifiers: { saveDisadvantage: ['wisdom'] } },
-      { key: 'cha', modifiers: { saveDisadvantage: ['charisma'] } },
+      {
+        key: 'str',
+        modifiers: { saveDisadvantage: ['strength'], abilityCheckDisadvantage: ['strength'] },
+      },
+      {
+        key: 'dex',
+        modifiers: { saveDisadvantage: ['dexterity'], abilityCheckDisadvantage: ['dexterity'] },
+      },
+      {
+        key: 'con',
+        modifiers: {
+          saveDisadvantage: ['constitution'],
+          abilityCheckDisadvantage: ['constitution'],
+        },
+      },
+      {
+        key: 'int',
+        modifiers: {
+          saveDisadvantage: ['intelligence'],
+          abilityCheckDisadvantage: ['intelligence'],
+        },
+      },
+      {
+        key: 'wis',
+        modifiers: { saveDisadvantage: ['wisdom'], abilityCheckDisadvantage: ['wisdom'] },
+      },
+      {
+        key: 'cha',
+        modifiers: { saveDisadvantage: ['charisma'], abilityCheckDisadvantage: ['charisma'] },
+      },
       { key: 'attacks', modifiers: { ownAttacks: 'DISADVANTAGE', vsSourceOnly: true } },
       { key: 'action' },
       { key: 'necrotic' },
@@ -218,11 +284,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     conditions: ['blinded'],
     repeatSave: true,
     variants: [
-      { key: 'blinded', conditions: ['blinded'] },
-      { key: 'deafened', conditions: ['deafened'] },
+      { key: 'blinded', conditions: ['blinded'], repeatSave: true },
+      { key: 'deafened', conditions: ['deafened'], repeatSave: true },
     ],
   },
-  blink: { gm: 'Бросок d20 в конце хода: при 11+ уходит в Эфирный план до начала следующего хода' },
+  blink: { planar: 'BLINK' },
   blur: {
     selfOnly: true,
     modifiers: { incoming: 'DISADVANTAGE', sightOnlyIncoming: true },
@@ -243,7 +309,9 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     followUps: [{ kind: 'RECAST_AREA', economy: 'ACTION' }],
   },
   'calm-emotions': {
-    gm: 'Подавляет очарование/испуг у гуманоидов либо делает безразличными к выбранным существам (спасбросок Харизмы, можно провалить намеренно)',
+    targetFilter: { types: ['humanoid'] },
+    control: true,
+    variants: [{ key: 'suppress' }, { key: 'indifferent', endsOnDamage: true }],
   },
   'chain-lightning': {
     seen: 'TARGET',
@@ -289,50 +357,61 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     until: { who: 'CASTER', at: 'END' },
   },
   command: {
+    mindTurn: 'command',
+    targetFilter: { excludeTypes: ['undead'] },
+    perceives: ['HEAR'],
+    targetSpread: { from: 'EACH_OTHER', withinFeet: 30 },
     seen: 'TARGET',
     targets: { base: 1, perSlot: 1 },
-    gm: 'Односложная команда (подойти, бросить, бежать, ничком, стоять); поведение цели решает ведущий; не действует на нежить и не понимающих язык',
+    until: { who: 'TARGET', at: 'END' },
+    variants: [
+      { key: 'halt' },
+      { key: 'approach' },
+      { key: 'drop' },
+      { key: 'flee' },
+      { key: 'grovel' },
+      { key: 'other' },
+    ],
   },
   commune: { outOfCombat: 'Сотворение 1 минута, три вопроса божеству — ответ ведущего.' },
   'commune-with-nature': { outOfCombat: 'Сотворение 1 минута, сведения о местности — разведка.' },
   'comprehend-languages': { outOfCombat: 'Понимание языков — общение.' },
   compulsion: {
+    targetFilter: { canBeCharmed: true },
+    perceives: ['HEAR'],
     seen: 'TARGET',
-    gm: 'Любое число целей слышащих заклинателя; бонусным действием задаёт направление, цели обязаны идти туда; повторный спасбросок после движения',
+    targets: { base: 20 },
+    repeatSave: true,
   },
   'cone-of-cold': {},
   confusion: {
+    mindTurn: 'confusion',
     modifiers: { noReactions: true },
     repeatSave: true,
-    gm: 'В начале хода цель бросает d10: случайное движение, бездействие, атака ближнего боя по случайной цели или обычные действия',
+    areaFeetPerSlot: 5,
   },
   'conjure-animals': {
     seen: 'POINT',
     point: true,
-    gm: 'Призывает зверей (феи) — ведущий добавляет их вручную',
   },
   'conjure-celestial': {
     seen: 'POINT',
     point: true,
-    gm: 'Призывает небожителя CR 4 (CR 5 на 9-м круге) — ведущий добавляет вручную',
   },
   'conjure-elemental': {
-    gm: 'Призывает элементаля CR 5 — ведущий добавляет его; при потере концентрации тот становится враждебным',
+    point: true,
   },
   'conjure-fey': {
     seen: 'POINT',
     point: true,
-    gm: 'Призывает фею CR 6 — ведущий добавляет её; при потере концентрации становится враждебной',
   },
   'conjure-minor-elementals': {
     seen: 'POINT',
     point: true,
-    gm: 'Призывает элементалей — ведущий добавляет их вручную',
   },
   'conjure-woodland-beings': {
     seen: 'POINT',
     point: true,
-    gm: 'Призывает фей — ведущий добавляет их вручную',
   },
   'contact-other-plane': {
     outOfCombat:
@@ -361,10 +440,10 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       { key: 'slimyDoom', modifiers: { saveDisadvantage: ['constitution'] } },
     ],
   },
-  contingency: { gm: 'Отложенное заклинание до 5-го круга срабатывает по условию; решает ведущий' },
+  contingency: { selfOnly: true, scripted: true },
   'continual-flame': { light: { bright: 20, dim: 20, on: 'OBJECT' } },
   'control-water': {
-    // «Перенаправить поток» — вне перечня (Р10): течение сцена не моделирует.
+    followUps: [{ kind: 'RECAST_AREA', economy: 'ACTION' }],
     zone: {},
     variants: [
       // Кости и спасбросок SRD — водоворота; расступиться и затопить никого не бьют.
@@ -378,6 +457,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
         override: { saveAbility: null, damage: false },
         zone: { terrainOverride: { from: ['SHALLOW_WATER'], to: 'DEEP_WATER' } },
       },
+      ...(['north', 'east', 'south', 'west'] as const).map((flow) => ({
+        key: flow,
+        override: { saveAbility: null, damage: false as const },
+        zone: { flow, inTerrain: ['DEEP_WATER', 'SHALLOW_WATER'] as const },
+      })),
       // Воронка — 50 футов поверху в центре области и только в глубокой воде.
       {
         key: 'whirlpool',
@@ -401,17 +485,21 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     outOfCombat: 'Сотворение 10 минут, перемена погоды за 1d4×10 минут — вне сцены.',
   },
   counterspell: {
-    gm: 'Прерывает чужое заклинание; проверка заклинательной характеристики против 10 + круг — решает ведущий',
+    // Объявление заклинания открывает окно до расхода ячеек и разрешения эффектов.
     reaction: true,
   },
   'create-food-and-water': { outOfCombat: 'Еда и вода — быт.', point: true },
   'create-or-destroy-water': {
-    // Создать воду — быт и тушение огня по предметам (Р3); уничтожить — туман.
-    variants: [{ key: 'destroy', zone: { dispelsFog: true } }, { key: 'create' }],
+    areaFeetPerSlot: 5,
+    variants: [
+      { key: 'destroy', zone: { dispelsFog: true } },
+      { key: 'create' },
+      { key: 'drain' },
+      { key: 'rain' },
+    ],
   },
   'create-undead': {
     point: true,
-    gm: 'Превращает до трёх трупов в упырей под контролем заклинателя на 24 часа; только ночью',
   },
   creation: {
     outOfCombat: 'Сотворение 1 минута, неживой предмет — предметы сцены не моделируются.',
@@ -441,17 +529,16 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     delayedDamage: { at: 'SPELL_END', dice: '12d6', perSlot: '1d6', growsAtCasterTurnEnd: '1d6' },
     followUps: [{ kind: 'DETONATE', economy: 'FREE' }],
   },
-  demiplane: { seen: 'POINT', point: true, gm: 'Дверь в карманное измерение — ведущий' },
+  demiplane: { seen: 'POINT', point: true, zone: {} },
   'detect-evil-and-good': { outOfCombat: 'Обнаружение — разведка.' },
   'detect-magic': { outOfCombat: 'Обнаружение — разведка.' },
   'detect-poison-and-disease': { outOfCombat: 'Обнаружение — разведка.' },
   'detect-thoughts': {
-    seen: 'TARGET',
-    gm: 'Чтение мыслей, зондирование (спасбросок Мудрости) — решает ведущий',
+    selfOnly: true,
+    control: true,
   },
   'dimension-door': {
     teleportFeet: 500,
-    gm: 'Можно взять одного согласного союзного существа в пределах 5 фт',
     override: { damage: false },
   },
   'disguise-self': { outOfCombat: 'Иллюзия внешности — общение и проникновение.' },
@@ -464,13 +551,12 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'dispel-evil-and-good': {
     modifiers: {
       incoming: 'DISADVANTAGE',
-      incomingFrom: ['aberration', 'celestial', 'elemental', 'fey', 'fiend', 'undead'],
+      incomingFrom: ['celestial', 'elemental', 'fey', 'fiend', 'undead'],
     },
     selfOnly: true,
-    gm: 'Действием — изгнание или снятие чар (спасбросок Харизмы) — ведущий',
     override: { saveAbility: null },
   },
-  'dispel-magic': { gm: 'Снимает заклинания с цели; проверки для 4-го круга и выше — ведущий' },
+  'dispel-magic': { scripted: true },
   divination: { outOfCombat: 'Ответ о ближайших 7 днях — ведущий.' },
   'divine-favor': {
     modifiers: { weaponDamage: { dice: '1d4', type: 'radiant' } },
@@ -478,25 +564,31 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     override: { damage: false },
   },
   'divine-word': {
+    targets: { base: 20 },
+    perceives: ['HEAR'],
     seen: 'TARGET',
-    gm: 'Эффект по текущим хитам цели на провале Хар (одна ступень — по текущим хитам): ≤50 хп оглохла 1 мин; ≤40 оглохла и ослепла 10 мин; ≤30 ослепла, оглохла и ошеломлена 1 час; ≤20 мгновенная смерть; небожителей, элементалей, фей и исчадий изгоняет в родной план',
+    killThreshold: 20,
+    planar: 'DIVINE_WORD',
   },
   'dominate-beast': {
+    targetFilter: { types: ['beast'], canBeCharmed: true },
+    saveAdvIfHostile: true,
     seen: 'TARGET',
     conditions: ['charmed'],
-    gm: 'Зверь повинуется заклинателю; преимущество на спасбросок при драке с заклинателем; новый спасбросок при каждом уроне; полный контроль действием',
     saveOnDamage: true,
   },
   'dominate-monster': {
+    targetFilter: { canBeCharmed: true },
+    saveAdvIfHostile: true,
     seen: 'TARGET',
     conditions: ['charmed'],
-    gm: 'Телепатическое управление очарованным; повторный Мдр-спасбросок при каждом полученном уроне; при спасброске с преимуществом, если заклинатель или союзники сражаются с целью; полный контроль действием до конца следующего хода',
     saveOnDamage: true,
   },
   'dominate-person': {
+    targetFilter: { types: ['humanoid'], canBeCharmed: true },
+    saveAdvIfHostile: true,
     seen: 'TARGET',
     conditions: ['charmed'],
-    gm: 'Гуманоид очарован; после каждого получения урона новый спасбросок Мудрости, успех снимает; действием полный контроль до конца следующего хода; преимущество на спасбросок, если с ним сражаются',
     saveOnDamage: true,
   },
   dream: {
@@ -538,16 +630,20 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'enlarge-reduce': {
     seen: 'TARGET',
     modifiers: { saveAdvantage: ['strength'] },
-    gm: 'Размер фишки на карте ведущий меняет руками',
     willingAllies: true,
     variants: [
       {
         key: 'enlarge',
-        modifiers: { saveAdvantage: ['strength'], weaponDamage: { dice: '1d4', type: 'WEAPON' } },
+        modifiers: {
+          checkAdvantage: ['strength'],
+          saveAdvantage: ['strength'],
+          weaponDamage: { dice: '1d4', type: 'WEAPON' },
+        },
       },
       {
         key: 'reduce',
         modifiers: {
+          abilityCheckDisadvantage: ['strength'],
           saveDisadvantage: ['strength'],
           weaponDamage: { dice: '-1d4', type: 'WEAPON' },
         },
@@ -569,17 +665,21 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     targetFilter: { canBeCharmed: true },
     endsOn: ['CASTER_INCAPACITATED'],
   },
-  etherealness: { gm: 'Переход в Эфирную границу; не взаимодействует с обычным планом' },
-  'expeditious-retreat': { gm: 'Рывок бонусным действием каждый ход, пока длится заклинание' },
+  etherealness: { modifiers: { mobility: 'ethereal' }, targets: { base: 1, perSlot: 3 } },
+  'expeditious-retreat': { bonusDash: true },
   eyebite: {
     seen: 'TARGET',
     conditions: ['frightened'],
-    gm: 'Каждый ход действием — новая цель в 60 футах; паника — бегство от заклинателя',
+    followUps: [{ kind: 'GAZE', economy: 'ACTION', laterTurns: true }],
     override: { range: '60 feet' },
     variants: [
       { key: 'asleep', conditions: ['unconscious'], endsOnDamage: true },
       { key: 'panicked', conditions: ['frightened'] },
-      { key: 'sickened', modifiers: { ownAttacks: 'DISADVANTAGE' }, repeatSave: true },
+      {
+        key: 'sickened',
+        modifiers: { ownAttacks: 'DISADVANTAGE', allChecksDisadvantage: true },
+        repeatSave: true,
+      },
     ],
   },
   fabricate: { outOfCombat: 'Сотворение 10 минут, ремесло — быт.', point: true },
@@ -599,9 +699,9 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     override: { heal: false },
   },
   fear: {
+    mindTurn: 'fear',
     conditions: ['frightened'],
     repeatSave: { at: 'END', when: 'NO_LINE_OF_SIGHT' },
-    gm: 'Цель роняет удерживаемое и каждый ход бежит от заклинателя (Dash)',
   },
   'feather-fall': {
     // Встроенный ответ окна падения (`FEATHER_FALL`), как «Щит».
@@ -615,14 +715,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     modifiers: { abilityScores: { intelligence: 1, charisma: 1 }, cannotCast: true },
     effectTags: ['feeblemind'],
   },
-  'find-familiar': { point: true, gm: 'Призывает фамильяра — ведущий добавляет его вручную' },
-  'find-steed': { point: true, gm: 'Призывает скакуна — ведущий добавляет его вручную' },
+  'find-familiar': {
+    point: true,
+    variants: [{ key: 'celestial' }, { key: 'fey' }, { key: 'fiend' }],
+  },
+  'find-steed': { point: true, variants: [{ key: 'celestial' }, { key: 'fey' }, { key: 'fiend' }] },
   'find-the-path': { outOfCombat: 'Путь к месту — разведка.' },
   'find-traps': { outOfCombat: 'Обнаружение ловушек — разведка.', selfOnly: true },
-  'finger-of-death': {
-    seen: 'TARGET',
-    gm: 'Гуманоид, убитый заклинанием, встаёт зомби под контролем заклинателя',
-  },
+  'finger-of-death': { seen: 'TARGET' },
   'fire-bolt': {},
   'fire-shield': {
     modifiers: { resistances: ['cold'] },
@@ -743,9 +843,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       cannotBeSurprised: true,
     },
   },
-  'freedom-of-movement': {
-    gm: 'Не замедляется сложной местностью и магией; освобождается за 5 фт движения — решает ведущий',
-  },
+  'freedom-of-movement': { modifiers: { mobility: 'freedom' } },
   // Шар можно не бросать сразу: держащий метает его на 40 футов, а через
   // минуту он взрывается в руке. Лёд на воде — Р3 (местность не меняется).
   'freezing-sphere': {
@@ -756,13 +854,32 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     followUps: [{ kind: 'THROW', economy: 'ACTION', who: 'BEARER', rangeFeet: 40 }],
   },
   'gaseous-form': {
-    modifiers: { saveAdvantage: ['strength', 'dexterity', 'constitution'] },
-    gm: 'Туманное облако: полёт 10 фт, сопротивление немагическому урону, не может атаковать и колдовать',
+    modifiers: {
+      mobility: 'gas',
+      speeds: { fly: 10 },
+      cannotCast: true,
+      saveAdvantage: ['strength', 'dexterity', 'constitution'],
+      resistNonmagical: [
+        'acid',
+        'bludgeoning',
+        'cold',
+        'fire',
+        'force',
+        'lightning',
+        'necrotic',
+        'piercing',
+        'poison',
+        'psychic',
+        'radiant',
+        'slashing',
+        'thunder',
+      ],
+    },
   },
   gate: {
     seen: 'POINT',
     point: true,
-    gm: 'Портал на другой план, может притянуть названное существо — ведущий',
+    zone: {},
   },
   geas: {
     seen: 'TARGET',
@@ -772,7 +889,6 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   'gentle-repose': { outOfCombat: 'Сохраняет труп — вне боя.' },
   'giant-insect': {
     point: true,
-    gm: 'Превращает насекомых в гигантских — ведущий добавляет их вручную',
   },
   glibness: { outOfCombat: 'Проверки Харизмы и обман детекторов лжи — общение.' },
   'globe-of-invulnerability': {
@@ -780,7 +896,6 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     zone: { spellShield: { maxLevel: 5, perSlotAbove: 1 } },
   },
   'glyph-of-warding': {
-    // Хранимое заклинание — `castAs` волны 8; заготовка до боя — волна 6.
     override: {
       area: { shape: 'SPHERE', size: 20 },
       saveAbility: 'dexterity',
@@ -797,10 +912,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       damageType: 'thunder',
     },
     zone: { on: ['ENTER'], trap: true, hidden: { check: 'investigation' } },
-    variants: ['acid', 'cold', 'fire', 'lightning', 'thunder'].map((type) => ({
-      key: type,
-      override: { damageType: type },
-    })),
+    variants: [
+      ...['acid', 'cold', 'fire', 'lightning', 'thunder'].map((type) => ({
+        key: type,
+        override: { damageType: type },
+      })),
+      { key: 'spell', override: { damage: false, saveAbility: null } },
+    ],
   },
   goodberry: { selfOnly: true, items: { code: 'goodberry', count: 10 } },
   grease: {
@@ -849,9 +967,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
   },
   hallow: {
-    // Языки, вечный покой — вне боя; защита и уязвимость к энергии — с выбором вида, не сделано.
-    // Харизма — только против страха: прочие связанные эффекты спасброска не просят,
-    // и при сотворении никто не бросает впустую.
+    // Спасброски от дополнительных эффектов — при входе и в начале хода.
     override: { saveAbility: null },
     zone: HALLOW_ZONE,
     variants: [
@@ -863,7 +979,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       },
       {
         key: 'fear',
-        conditions: ['frightened'],
+        // Испуг возникает при входе или в начале хода. На цели сотворения его нет.
         override: { saveAbility: 'charisma' },
         zone: { on: ['ENTER', 'START'], conditions: ['frightened'] },
       },
@@ -877,6 +993,28 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
         zone: { dispelDarkness: { upToLevel: 4 } },
       },
       { key: 'interference', zone: { noTeleport: {} } },
+      { key: 'none' },
+      { key: 'tongues' },
+      { key: 'rest' },
+      ...(['protection', 'vulnerability'] as const).flatMap((kind) =>
+        [
+          'acid',
+          'cold',
+          'fire',
+          'force',
+          'lightning',
+          'necrotic',
+          'poison',
+          'psychic',
+          'radiant',
+          'thunder',
+        ].map(
+          (type): SpellVariant => ({
+            key: `${kind}-${type}`,
+            zone: { on: ['ENTER', 'START'], energy: { type, kind } },
+          }),
+        ),
+      ),
     ],
   },
   'hallucinatory-terrain': {
@@ -892,7 +1030,6 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   haste: {
     seen: 'TARGET',
     modifiers: { acBonus: 2, speedMultiplier: 2, saveAdvantage: ['dexterity'] },
-    gm: 'Дополнительное действие (атака одним оружием, Dash, Disengage, Hide, Use an Object); по окончании цель теряет ход',
   },
   // «Слабоумие» кончается и «Исцелением» (его текст).
   heal: {
@@ -916,11 +1053,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   // Окно `damagedBy`: цель — нанёсший урон (план w8, §5.2).
   'hellish-rebuke': { reaction: true },
   'heroes-feast': {
-    point: true,
-    gm: 'Пир на час; до двенадцати существ получают иммунитет к яду и испугу, преимущество на спасброски Мудрости и +2d10 к максимуму хитов на 24 часа',
+    targets: { base: 12 },
+    modifiers: { saveAdvantage: ['wisdom'], damageImmunities: ['poison'] },
+    conditionImmunities: ['frightened', 'poisoned'],
+    removes: { conditions: ['poisoned'], tags: ['disease', 'poison'] },
+    removesConditions: ['frightened', 'poisoned'],
+    override: { heal: false },
   },
   heroism: {
-    temporaryHitPoints: { addModifier: true },
     removesConditions: ['frightened'],
     temporaryHitPointsEachTurn: { addModifier: true },
     conditionImmunities: ['frightened'],
@@ -974,9 +1114,9 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     ],
   },
   'hypnotic-pattern': {
+    targetFilter: { canBeCharmed: true },
     conditions: ['charmed', 'incapacitated'],
     modifiers: { speedMultiplier: 0 },
-    gm: 'Очнуться можно и встряской союзника — действием; ведущий снимает руками',
     override: { area: { shape: 'CUBE', size: 30 } },
     endsOnDamage: true,
   },
@@ -989,7 +1129,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   imprisonment: {
     seen: 'TARGET',
     conditions: ['restrained'],
-    gm: 'Форма заточения на выбор: Цепи (опутана, самый боевой вариант), Погребение, Скрытая тюрьма, Миниатюрное заточение, Сон; условие освобождения задаёт заклинатель',
+    control: true,
+    variants: [
+      { key: 'chains', conditions: ['restrained'] },
+      { key: 'slumber', conditions: ['unconscious'] },
+      { key: 'burial' },
+      { key: 'hedged-prison' },
+      { key: 'minimus' },
+    ],
   },
   'incendiary-cloud': {
     zone: {
@@ -1010,16 +1157,17 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     endsWhenBearerAttacks: true,
   },
   'irresistible-dance': {
+    targetFilter: { canBeCharmed: true },
     seen: 'TARGET',
     modifiers: {
+      speedMultiplier: 0,
       saveDisadvantage: ['dexterity'],
       ownAttacks: 'DISADVANTAGE',
       incoming: 'ADVANTAGE',
     },
-    gm: 'Цель тратит всё движение на танец, не покидая клетки; действием делает спасбросок Мудрости, успех кончает заклинание; не действует на тех, кого нельзя очаровать',
   },
-  jump: { gm: 'Дальность прыжка утраивается' },
-  knock: { outOfCombat: 'Открывает замок — двери вне механики.', point: true },
+  jump: { modifiers: { mobility: 'jump' } },
+  knock: { outOfCombat: 'Открывает замок — двери вне механики.', point: true, seen: 'POINT' },
   'legend-lore': { outOfCombat: 'Знание преданий — вне боя.' },
   'lesser-restoration': {
     removes: {
@@ -1057,7 +1205,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     variants: MAGIC_CIRCLE_VARIANTS,
   },
   'magic-jar': {
-    gm: 'Вселение души в контейнер и захват тела гуманоида (спасбросок Хар) — ведущий ведёт вручную',
+    control: true,
+    notSelf: true,
+    seen: 'TARGET',
+    targetFilter: { types: ['humanoid'] },
+    override: { range: '100 feet' },
   },
   'magic-missile': {
     seen: 'TARGET',
@@ -1099,17 +1251,18 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     targetFilter: { excludeTypes: ['undead', 'construct'] },
   },
   'mass-suggestion': {
+    targetFilter: { canBeCharmed: true },
+    perceives: ['HEAR'],
     seen: 'TARGET',
     targets: { base: 12 },
-    gm: 'Внушение на 1–2 фразы; отыгрывает ведущий',
     endsOnDamage: 'casterSide',
   },
   maze: {
     seen: 'TARGET',
-    gm: 'Изгнание в лабиринт, цель действием пытается сбежать: проверка Инт СЛ 20 — ведущий',
+    planar: 'MAZE',
   },
   'meld-into-stone': {
-    gm: 'Заклинатель сливается с камнем и скрыт; урон при разрушении камня — ведущий',
+    point: true,
   },
   mending: { outOfCombat: 'Починка — вне боя.' },
   message: { outOfCombat: 'Шёпот — общение.' },
@@ -1136,12 +1289,12 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     conditions: ['invisible'],
     endsWhenBearerAttacks: true,
     selfOnly: true,
-    // Двойник — метка на карте, ходит действием на две скорости. Смотреть
-    // его глазами — бонусом, ослепнув и оглохнув самому: не сделано (ponytail).
+    // Переключение чувств тратит бонусное действие, движение — обычное.
     zone: { double: true, move: { economy: 'ACTION', speedTimes: 2 } },
   },
   'misty-step': { seen: 'POINT', teleportFeet: 30 },
   'modify-memory': {
+    targetFilter: { canBeCharmed: true },
     seen: 'TARGET',
     conditions: ['charmed', 'incapacitated'],
     saveAdvIfHostile: true,
@@ -1180,10 +1333,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
     override: { damage: false },
   },
-  'phantom-steed': {
-    point: true,
-    gm: 'Призрачный конь (скорость 100 фт) — ведущий добавляет вручную',
-  },
+  'phantom-steed': { point: true },
   'planar-ally': {
     outOfCombat:
       'Сотворение 10 минут, торг о службе — сюжет; пришедший союзник выходит в бой обычным участником.',
@@ -1191,7 +1341,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'planar-binding': { outOfCombat: 'Сотворение 1 час — вне боя.' },
   'plane-shift': {
-    gm: 'Перенос на другой план; на недобровольную цель — атака заклинанием ближнего боя, при попадании Хар-спасбросок и изгнание на выбранный план',
+    planar: 'SHIFT',
   },
   'plant-growth': {
     point: true,
@@ -1202,8 +1352,8 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     tags: ['impedingPlants'],
   },
   polymorph: {
+    willingAllies: true,
     seen: 'TARGET',
-    gm: 'Превращение в зверя: ведущий подменяет статы и хиты цели вручную; при 0 хитов форма спадает',
   },
   'power-word-kill': { seen: 'TARGET', killThreshold: 100 },
   'power-word-stun': {
@@ -1214,13 +1364,18 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'prayer-of-healing': {
     seen: 'TARGET',
-    outOfCombat:
-      'Сотворение 10 минут — в бою не сотворяется (`combatCastingTime` = null); вне сцены лечение уже считается.',
+    targetFilter: { excludeTypes: ['undead', 'construct'] },
+    override: { area: null },
     targets: { base: 6 },
   },
   prestidigitation: { outOfCombat: 'Фокусы — без следствий.', point: true },
   'prismatic-spray': {
-    gm: 'Для каждой цели d8 определяет луч: 1 огонь, 2 кислота, 3 электричество, 4 яд, 5 холод — по 10d6 (Лов, половина); 6 Индиго — опутана, 3 Тел-спасброска до окаменения/снятия; 7 Фиолетовый — ослеплена, Мдр-спасбросок, перенос на другой план; 8 — два луча',
+    saveTrack: {
+      ability: 'constitution',
+      successes: 3,
+      failures: 3,
+      onFailures: { conditions: ['petrified'] },
+    },
   },
   'prismatic-wall': {
     seen: 'POINT',
@@ -1263,7 +1418,10 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     outOfCombat:
       'Иллюзия по условию — заготовка обмана; в бою — та же иллюзия, что и `major-image`, а её восприятие NPC — игра ведущего.',
   },
-  'project-image': { point: true, gm: 'Иллюзорная копия на расстоянии 500 миль — вне боя' },
+  'project-image': {
+    point: true,
+    zone: { double: true, move: { economy: 'ACTION', speedTimes: 2 } },
+  },
   'protection-from-energy': {
     modifiers: { resistances: ['fire'] },
     variants: [
@@ -1289,7 +1447,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     modifiers: { resistances: ['poison'], saveAdvantageVs: ['poisoned'] },
   },
   'purify-food-and-drink': { outOfCombat: 'Очищение еды — быт.', point: true },
-  'raise-dead': { outOfCombat: 'Сотворение 1 час — вне боя.' },
+  'raise-dead': { scripted: true },
   'ray-of-enfeeblement': {
     repeatSave: 'constitution',
     modifiers: { weaponDamageMultiplier: { ability: 'strength', factor: 0.5 } },
@@ -1304,12 +1462,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     modifiers: { enclosed: true, speedMultiplier: 0.5 },
   },
   resistance: { modifiers: { saveDice: '1d4' }, consumedOnSave: true },
-  resurrection: { outOfCombat: 'Сотворение 1 час — вне боя.' },
-  'reverse-gravity': {
-    gm: 'Существа и предметы в цилиндре падают вверх; Лов-спасбросок, чтобы ухватиться за неподвижный предмет; урон от падения по обычным правилам — ведущий',
-  },
+  resurrection: { scripted: true },
+  'reverse-gravity': { modifiers: { levitating: true } },
   revivify: { revive: { withinRounds: 10, hp: 1 } },
-  'rope-trick': { gm: 'Внепространственное убежище по верёвке — сюжетное' },
+  'rope-trick': {
+    point: true,
+    zone: {},
+  },
   'sacred-flame': { seen: 'TARGET', ignoresCover: true },
   sanctuary: { endsWhenBearerAttacks: true, sanctuary: true },
   'scorching-ray': {
@@ -1318,12 +1477,20 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     override: { attackType: 'RANGED' },
   },
   scrying: { outOfCombat: 'Сотворение 10 минут — разведка.' },
-  'secret-chest': { outOfCombat: 'Сундук в Эфире — быт.' },
+  'secret-chest': { outOfCombat: 'Сундук в Эфире — быт.', point: true },
   'see-invisibility': { modifiers: { senses: { seeInvisible: true } } },
-  seeming: { seen: 'TARGET', outOfCombat: 'Иллюзорная внешность — проникновение.' },
+  seeming: {
+    seen: 'TARGET',
+    // Любое число видимых существ в радиусе, в пределах одного запроса CastInput.
+    targets: { base: 20 },
+    outOfCombat: 'Иллюзорная внешность — проникновение.',
+  },
   sending: { outOfCombat: 'Послание вдаль — общение.' },
   sequester: { outOfCombat: 'Сокрытие в подвешенной анимации — вне сцены.' },
-  shapechange: { gm: 'Превращение заклинателя в существо CR ≤ уровня — ведущий' },
+  shapechange: {
+    selfOnly: true,
+    followUps: [{ kind: 'RESHAPE', economy: 'ACTION' }],
+  },
   shatter: { saveByType: { disadvantage: 'INORGANIC' } },
   shield: {
     selfOnly: true,
@@ -1354,7 +1521,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       move: { economy: 'ACTION', withinRange: true },
     },
   },
-  simulacrum: { gm: 'Создаёт копию существа с половиной хитов — ведущий' },
+  simulacrum: { point: true },
   'sleet-storm': {
     override: { saveAbility: 'dexterity' },
     zone: {
@@ -1368,9 +1535,13 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   slow: {
     targets: { base: 6 },
-    modifiers: { speedMultiplier: 0.5, acPenalty: 2, noReactions: true },
+    modifiers: {
+      speedMultiplier: 0.5,
+      acPenalty: 2,
+      noReactions: true,
+      saveByAbility: { dexterity: -2 },
+    },
     repeatSave: true,
-    gm: 'Также -2 к спасброскам Ловкости; действие или бонусное действие, одна атака за ход; сотворение заклинания 1 действия — d20, 11+ откладывает на следующий ход',
     override: { area: null },
   },
   'speak-with-animals': { outOfCombat: 'Разговор со зверями — общение.' },
@@ -1384,7 +1555,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       { key: 'overgrow', zone: { terrainOverride: { from: ['NONE'], to: 'UNDERBRUSH' } } },
     ],
   },
-  'spider-climb': { gm: 'Лазание по стенам и потолку — решает ведущий' },
+  'spider-climb': { modifiers: { mobility: 'climb' } },
   'spike-growth': {
     zone: {
       difficult: 2,
@@ -1422,6 +1593,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     followUps: [{ kind: 'TOKEN_ATTACK', economy: 'BONUS_ACTION', moveFeet: 20 }],
   },
   'stone-shape': {
+    point: true,
     outOfCombat:
       'Придание формы камню — местность вне боя (при надобности ведущий правит слой местности в редакторе сцены).',
   },
@@ -1450,8 +1622,9 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     ],
   },
   suggestion: {
+    targetFilter: { canBeCharmed: true },
+    perceives: ['HEAR'],
     seen: 'TARGET',
-    gm: 'Внушение действия на длительность; ведущий следит за выполнением',
     endsOnDamage: 'casterSide',
   },
   sunbeam: {
@@ -1469,8 +1642,6 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     zone: { dispelDarkness: 'ALL' },
   },
   symbol: {
-    // Раздор, безнадёжность, безумие и бегство от страха — `turnPolicy` волны 8;
-    // заготовка до боя — волна 6.
     override: { area: { shape: 'CUBE', size: 10 }, saveAbility: 'constitution' },
     zone: { on: ['ENTER', 'END'], trap: true, hidden: { check: 'investigation' } },
     variants: [
@@ -1482,6 +1653,19 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
           damageAtSlotLevel: { '7': '10d10', '8': '10d10', '9': '10d10' },
           damageType: 'necrotic',
         },
+      },
+      {
+        key: 'discord',
+        override: { saveAbility: 'constitution' },
+        modifiers: { ownAttacks: 'DISADVANTAGE', allChecksDisadvantage: true },
+        zone: { conditionRounds: 10 },
+      },
+      { key: 'hopelessness', override: { saveAbility: 'charisma' }, zone: { conditionRounds: 10 } },
+      {
+        key: 'insanity',
+        override: { saveAbility: 'intelligence' },
+        conditions: ['incapacitated'],
+        zone: { conditions: ['incapacitated'], conditionRounds: 10 },
       },
       // Боль, оглушение, страх — минута; сон — десять минут, и урон будит.
       {
@@ -1511,24 +1695,29 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     ],
   },
   telekinesis: {
+    override: { area: null },
+    followUps: [{ kind: 'TELEKINESIS', economy: 'ACTION', laterTurns: true }],
+    until: { who: 'CASTER', at: 'END' },
+    conditions: ['restrained'],
     seen: 'TARGET',
-    gm: 'Действием перемещает существо (противопоставленная проверка) или предмет; существо удерживается в захвате (restrained) до конца следующего хода заклинателя',
   },
   'telepathic-bond': {
+    targets: { base: 8 },
+    targetFilter: { minInt: 3 },
     outOfCombat: 'Телепатическая связь — общение (переговоры в бою не механика).',
   },
   teleport: {
-    gm: 'Телепорт заклинателя и до 8 существ или предмета; результат по таблице знакомства — ведущий',
+    targets: { base: 8 },
+    seen: 'TARGET',
     override: { area: null },
   },
   'teleportation-circle': {
-    outOfCombat:
-      'Сотворение 1 минута, портал на 1 раунд к постоянному кругу — путешествие (уход со сцены, если сотворён заранее — `leaveScene`).',
+    zone: {},
     point: true,
     override: { area: null },
   },
   thaumaturgy: { outOfCombat: 'Знамения — без следствий.', point: true },
-  'time-stop': { gm: 'Заклинатель берёт 1d4+1 хода подряд — ведущий' },
+  'time-stop': { scripted: true },
   'tiny-hut': {
     zone: {
       barrier: {
@@ -1542,15 +1731,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     },
   },
   tongues: { outOfCombat: 'Понимание языков — общение.' },
-  'transport-via-plants': { point: true, gm: 'Портал между растениями — ведущий' },
-  'tree-stride': {
-    gm: 'Перемещение через деревья одного вида в пределах 500 фт; ведущий разруливает',
-  },
+  'transport-via-plants': { point: true, zone: {} },
+  'tree-stride': { scripted: true },
   'true-polymorph': {
+    willingAllies: true,
+    override: { saveAbility: 'wisdom' },
     seen: 'TARGET',
-    gm: 'Превращение существа/предмета; Мдр-спасбросок у недобровольных — ведущий',
   },
-  'true-resurrection': { outOfCombat: 'Сотворение 1 час — вне боя.' },
+  'true-resurrection': { scripted: true },
   'true-seeing': { modifiers: { senses: { truesight: 120 } } },
   'true-strike': {
     modifiers: { ownAttacks: 'ADVANTAGE', vsSourceOnly: 'TARGET' },
@@ -1633,22 +1821,33 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     zone: { on: ['ENTER'], onCast: true, wall: ICE_WALL },
     variants: [
       { key: 'panels' },
-      { key: 'dome', zone: { on: ['ENTER'], onCast: true, wall: { ...ICE_WALL, ringFeet: 10 } } },
+      {
+        key: 'dome',
+        zone: { on: ['ENTER'], onCast: true, heightFeet: 10, wall: { ...ICE_WALL, ringFeet: 10 } },
+      },
+      {
+        key: 'sphere',
+        zone: { on: ['ENTER'], onCast: true, heightFeet: 20, wall: { ...ICE_WALL, ringFeet: 10 } },
+      },
     ],
   },
   'wall-of-stone': {
     point: true,
-    // Панели 10×20 толщиной 3 дюйма и опоры пролёта — не сделано: панели 10×10.
-    zone: {
-      beyondAntimagic: true,
-      wall: {
-        lengthFeet: 100,
-        opaque: true,
-        blocksMove: true,
-        sections: { feet: 10, ac: 15, hp: 180 },
-        encloses: true,
-      },
-    },
+    zone: { beyondAntimagic: true, wall: stonePanels(false, false) },
+    variants: [
+      { key: 'panels' },
+      { key: 'thin', zone: { wall: stonePanels(true, false) } },
+      ...(['span', 'thinSpan'] as const).map((key) => ({
+        key,
+        zone: {
+          wall: stonePanels(key === 'thinSpan', true),
+          terrainOverride: {
+            from: ['CHASM', 'DEEP_WATER', 'SHALLOW_WATER', 'LAVA', 'MUD', 'RUBBLE', 'UNDERBRUSH'],
+            to: null,
+          },
+        },
+      })),
+    ],
   },
   'wall-of-thorns': {
     zone: {
@@ -1690,7 +1889,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
     outOfCombat: 'Дыхание под водой — подводной среды на сцене нет (глубокая вода непроходима).',
     targets: { base: 10 },
   },
-  'water-walk': { seen: 'TARGET', targets: { base: 10 }, gm: 'Хождение по жидкости, сюжетное' },
+  'water-walk': { seen: 'TARGET', targets: { base: 10 }, modifiers: { mobility: 'water' } },
   web: {
     override: { saveAbility: 'dexterity' },
     conditions: ['restrained'],
@@ -1715,7 +1914,14 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   'wind-walk': {
     seen: 'TARGET',
-    gm: 'Газообразная форма, полёт 300 фт и сопротивление немагическому оружию до 10 согласных существ; возврат 1 минута',
+    targets: { base: 11 },
+    modifiers: {
+      mobility: 'wind',
+      noReactions: true,
+      speeds: { fly: 300 },
+      cannotCast: true,
+      resistNonmagical: ['bludgeoning', 'piercing', 'slashing'],
+    },
   },
   'wind-wall': {
     zone: {
@@ -1723,8 +1929,11 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
       wall: { lengthFeet: 50, blocksFlyingUpTo: 'SMALL', deflects: 'NONMAGICAL_AMMO' },
     },
   },
-  wish: { gm: 'Дублирует заклинания до 8-го круга или иной эффект по решению ведущего' },
-  'word-of-recall': { gm: 'Телепорт заклинателя и до 5 существ в святилище — ведущий' },
+  wish: { scripted: true },
+  'word-of-recall': {
+    targets: { base: 5 },
+    override: { area: null },
+  },
   'zone-of-truth': { outOfCombat: 'Невозможность лгать — допрос и общение.' },
   /*
    * Всё боевое у этих заклинаний считают поля SRD или код службы («Сон» —
@@ -1732,7 +1941,7 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
    * пустая, но есть — тест полноты отличает её от забытой.
    */
   'circle-of-death': {},
-  'cure-wounds': {},
+  'cure-wounds': { targetFilter: { excludeTypes: ['undead', 'construct'] } },
   darkness: {
     // Тьма — свой слой обзора: дьявольское и истинное зрение её пробивают,
     // а сотворение снимает свет заклинаний до 2-го круга в пересечении.
@@ -1740,18 +1949,19 @@ export const SPELL_MECHANICS: Readonly<Record<string, SpellMechanic>> = {
   },
   fireball: {},
   'fog-cloud': {
+    areaFeetPerSlot: 20,
     // Рассеивает ветер («Порыв ветра»); заменяет прежний список OBSCURING_SPELL_CODES.
     zone: { obscure: 'HEAVY', dispersedBy: 'WIND', fog: true },
   },
-  'healing-word': { seen: 'TARGET' },
+  'healing-word': { seen: 'TARGET', targetFilter: { excludeTypes: ['undead', 'construct'] } },
   'hunters-mark': { seen: 'TARGET' },
   'inflict-wounds': {},
   'lightning-bolt': {},
   'poison-spray': { seen: 'TARGET' },
-  sleep: {},
-  'spare-the-dying': {},
+  sleep: { targetFilter: { canBeCharmed: true, excludeTypes: ['undead'] } },
+  'spare-the-dying': { targetFilter: { excludeTypes: ['undead', 'construct'] } },
   'stinking-cloud': {
-    zone: { obscure: 'HEAVY', dispersedBy: 'WIND' },
+    zone: { on: ['START'], obscure: 'HEAVY', dispersedBy: 'WIND' },
   },
   thunderwave: {},
 };

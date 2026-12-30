@@ -735,6 +735,7 @@ export interface TurnState {
   grappled: boolean;
   /** Опутан зоной, из которой вырываются проверкой («Паутина», волна 5). */
   restrainedByZone?: boolean;
+  bonusDash?: boolean;
   /** Действие «Атака» в этом ходу совершено (всплеск его не сбрасывает). */
   attackActionTaken: boolean;
   /**

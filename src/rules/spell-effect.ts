@@ -141,6 +141,7 @@ export const SCRIPTED_SPELL_CODES: readonly string[] = [
   'spare-the-dying',
   'hunters-mark',
   'color-spray',
+  'dispel-magic',
 ];
 
 /**

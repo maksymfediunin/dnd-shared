@@ -71,6 +71,12 @@ export function basicActions(input: AvailableActionsInput): Basic[] {
       }
     }
   }
+  if (
+    input.state?.bonusDash &&
+    !out.some((e) => e.ability === 'DASH' && e.economy === 'BONUS_ACTION')
+  ) {
+    out.push(entry('DASH', 'BONUS_ACTION', 'expeditious-retreat'));
+  }
   return out;
 }
 

@@ -1,3 +1,4 @@
+import type { SizeCategory } from '../enums/size.js';
 import type { Placed } from './combat.js';
 import { reachDistance } from './combat.js';
 import type { SpellResolution } from './spell-effect.js';
@@ -13,6 +14,7 @@ import { creatureTypeOf, type SpellMechanic, type TargetSpread } from './spell-m
 export interface TargetInfo {
   /** Тип существа справочника; у персонажа — `humanoid` (все расы SRD такие). */
   type: string;
+  size?: SizeCategory;
   /** Интеллект; у персонажа фильтры по нему не нужны — `null`. */
   intelligence: number | null;
   /** Надет доспех (щит не в счёт). */
@@ -39,6 +41,7 @@ export function targetVerdict(mechanic: SpellMechanic | null, target: TargetInfo
   const filter = mechanic?.targetFilter;
   const type = creatureTypeOf(target.type);
   if (filter?.types && !filter.types.includes(type)) return 'REJECT';
+  if (filter?.size && target.size && filter.size !== target.size) return 'REJECT';
   if (filter?.noArmor && target.armored) return 'REJECT';
   if (filter?.metalGear && target.metalGear === false) return 'REJECT';
   if (filter?.flesh && target.inorganic === true) return 'NO_EFFECT';
@@ -102,6 +105,7 @@ const HARMLESS_CONDITIONS = ['invisible'];
  */
 export function isHarmful(mechanic: SpellMechanic | null, resolution: SpellResolution): boolean {
   if (mechanic?.outOfCombat !== undefined) return false;
+  if (mechanic?.planar === 'MAZE') return true;
   if (['ATTACK', 'SAVE', 'SAVE_ONLY', 'AUTO_DAMAGE'].includes(resolution)) return true;
   const conditions = [
     ...(mechanic?.conditions ?? []),

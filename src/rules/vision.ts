@@ -62,6 +62,7 @@ export interface SceneVisionInput {
   obstacles: readonly (ObstaclePlacement & { blocksSight?: boolean })[];
   zones: readonly {
     cells: readonly string[];
+    destroyedLayers?: number;
     props: Pick<
       ZoneProps,
       'obscure' | 'magicalDarkness' | 'wall' | 'barrier' | 'illusion' | 'terrainOverride'
@@ -242,11 +243,16 @@ export function sceneVision(input: SceneVisionInput): SceneVision {
     }
     const wall = zone.props.wall;
     if (wall) {
+      // Once red is gone the wall is still opaque, but ceases to be solid
+      // cover for ordinary projectiles. Orange and indigo are checked per action.
+      const masked = wall.prismatic && (zone.destroyedLayers ?? 0) >= 1;
+      if (masked) masks.push({ cells: new Set(zone.cells), except: new Set(), illusion: false });
       for (const key of zone.cells) {
-        if (wall.opaque) opaque.add(key);
+        if (wall.opaque && !masked) opaque.add(key);
         else if (wall.solid) solid.add(key);
         else if (wall.cover) partial.add(key);
-        if (wall.solid || wall.blocksMove || wall.prismatic) blocksAreas.add(key);
+        if (wall.solid || wall.blocksMove || (wall.prismatic && (zone.destroyedLayers ?? 0) < 6))
+          blocksAreas.add(key);
       }
     }
     if (zone.props.illusion) {

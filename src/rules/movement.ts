@@ -45,6 +45,11 @@ export interface MovementGridInput {
       moveThroughLarger?: boolean;
       /** Движение без доспехов 9: по глубокой воде, но не останавливаясь на ней. */
       liquidWalk?: boolean;
+      freedom?: boolean;
+      swim?: boolean;
+      waterWalk?: boolean;
+      jump?: boolean;
+      gaseous?: boolean;
     };
   };
   others: readonly (Placed & {
@@ -95,6 +100,12 @@ export function movementGrid(input: MovementGridInput): MovementGrid {
 
   for (const [key, kind] of Object.entries(effectiveTerrain(input.terrain, input.zones))) {
     const rule = MAP_TERRAIN_RULES[kind];
+    if (rules.waterWalk && ['SHALLOW_WATER', 'DEEP_WATER', 'LAVA', 'MUD'].includes(kind)) continue;
+    if ((rules.swim || rules.freedom) && ['SHALLOW_WATER', 'DEEP_WATER'].includes(kind)) continue;
+    if (!mover.flying && rules.jump && kind === 'CHASM') {
+      tokens.add(key);
+      continue;
+    }
     if (rule.blocksMovement) {
       if (mover.flying && FLYOVER.has(kind)) continue;
       if (rules.liquidWalk && kind === 'DEEP_WATER') {
@@ -151,13 +162,14 @@ export function movementGrid(input: MovementGridInput): MovementGrid {
     if (other.isDead || other.id === mover.id) continue;
     const gap = sizeRank(other) - sizeRank(mover);
     const passable =
+      rules.gaseous ||
       !isEnemy(mover, other) ||
       Math.abs(gap) >= 2 ||
       (rules.moveThroughLarger === true && gap >= 1);
     for (const cell of cellsOf(other, footprint(other.size))) {
       const key = cellKey(cell);
       if (passable) {
-        difficult.add(key);
+        if (!rules.gaseous) difficult.add(key);
         tokens.add(key);
       } else {
         walls.add(key);
@@ -165,5 +177,31 @@ export function movementGrid(input: MovementGridInput): MovementGrid {
     }
   }
 
+  if (rules.freedom) {
+    difficult.clear();
+    multipliers.clear();
+  }
   return { walls, difficult, multipliers, tokens };
+}
+
+/** Одинаковые права прохода для подсветки карты и расчёта маршрута. */
+export function spellMovementRules(
+  effects: readonly {
+    code: string;
+    spellCode?: string | null;
+    sourceSpellCode?: string | null;
+    data?: unknown;
+  }[],
+) {
+  const active = (spell: string) =>
+    effects.find((e) => e.code === 'SPELL' && (e.spellCode ?? e.sourceSpellCode) === spell);
+  const form = active('alter-self');
+  return {
+    freedom: !!active('freedom-of-movement'),
+    swim:
+      !!form && ((form.data as { variant?: string } | null)?.variant ?? 'aquatic') === 'aquatic',
+    waterWalk: !!active('water-walk'),
+    jump: !!active('jump'),
+    gaseous: !!active('gaseous-form'),
+  };
 }

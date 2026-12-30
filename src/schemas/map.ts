@@ -125,12 +125,17 @@ export type EncounterDrawingsSaveInput = z.infer<typeof encounterDrawingsSaveSch
 export const encounterSettingsSchema = z
   .object({
     hpVisibility: z.enum(STATS_VISIBILITIES).optional(),
+    windMph: z.number().int().min(0).max(300).optional(),
     acVisibility: z.enum(STATS_VISIBILITIES).optional(),
     /** Освещённость сцены (волна 5): ночь, погашенный свет. */
     lighting: sceneLightingSchema.optional(),
   })
   .refine(
-    (v) => v.hpVisibility !== undefined || v.acVisibility !== undefined || v.lighting !== undefined,
+    (v) =>
+      v.hpVisibility !== undefined ||
+      v.acVisibility !== undefined ||
+      v.lighting !== undefined ||
+      v.windMph !== undefined,
     { message: 'Нечего менять' },
   );
 export type EncounterSettingsInput = z.infer<typeof encounterSettingsSchema>;
@@ -250,6 +255,11 @@ export const participantUpdateSchema = z
     elevationFeet: z.number().int().min(0).max(1000).optional(),
     /** Несёт зажжённый факел: 20 футов яркого и 20 тусклого. */
     carriesTorch: z.boolean().optional(),
+    nativeElsewhere: z.boolean().optional(),
+    magicallySummoned: z.boolean().optional(),
+    breathless: z.boolean().optional(),
+    askResistance: z.boolean().optional(),
+    shapeCode: monsterCodeSchema.optional(),
     /**
      * Ход властью ведущего, вне правил очереди и бюджета футов. Раньше
      * ведущий был вне правил всегда — и за столом это выходило боком:

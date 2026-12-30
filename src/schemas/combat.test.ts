@@ -472,6 +472,20 @@ describe('encounterEventPayloadSchema', () => {
 });
 
 describe('castInputSchema', () => {
+  it('подтверждение возвращения к жизни доступно только до боя для воскрешения', () => {
+    const body = {
+      spellCode: 'raise-dead',
+      targetId: '11111111-1111-4111-8111-111111111111',
+      slotLevel: 5,
+      preCombat: true,
+      revivalConfirmed: true,
+    };
+    expect(castInputSchema.safeParse(body).success).toBe(true);
+    expect(castInputSchema.safeParse({ ...body, preCombat: false }).success).toBe(false);
+    expect(castInputSchema.safeParse({ ...body, spellCode: 'foresight' }).success).toBe(false);
+    expect(castInputSchema.safeParse({ ...body, revivalConfirmed: false }).success).toBe(false);
+  });
+
   const targetId = '11111111-1111-4111-8111-111111111111';
 
   it('принимает сотворение по фишке', () => {

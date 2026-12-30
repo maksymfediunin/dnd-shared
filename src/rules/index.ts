@@ -3,6 +3,7 @@ export * from './areas.js';
 export * from './character.js';
 export * from './combat.js';
 export * from './conditions.js';
+export * from './conjuration.js';
 export * from './defenses.js';
 export * from './delayed.js';
 export * from './dice.js';

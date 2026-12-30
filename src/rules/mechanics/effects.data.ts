@@ -8,6 +8,9 @@ import type { EffectCode, EffectMechanic } from './types.js';
  * `COMBAT_END`, чтобы ни один не пережил бой.
  */
 export const EFFECT_MECHANICS: Readonly<Record<EffectCode, EffectMechanic>> = {
+  // Число ходов для облика задаёт уровень друида при входе.
+  WILD_SHAPE: { facets: [], expires: 'MANUAL', rounds: 600 },
+  FAMILIAR: { facets: [], expires: 'MANUAL' },
   /**
    * Ярость (SRD): все выгоды — «if you aren't wearing heavy armor».
    * Колдовать и держать концентрацию нельзя — в доспехе тоже.

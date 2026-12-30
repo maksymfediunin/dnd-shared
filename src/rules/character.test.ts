@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { abilityModifier } from './abilities.js';
 import {
   armorClass,
   favoredEnemyLanguages,
@@ -12,6 +13,7 @@ import {
   skillParts,
   sumParts,
 } from './character.js';
+import { proficiencyBonus } from './progression.js';
 
 /** Профили из справочника: кольчуга, кожаная броня, кольчужная рубаха. */
 const CHAIN_MAIL = { baseAc: 16, dexBonusCap: 0 };
@@ -158,4 +160,40 @@ describe('язык избранного врага', () => {
     }
     expect(favoredEnemyLanguages('nonsense')).toEqual([]);
   });
+});
+
+describe('бонусы навыков на уровнях 1–10', () => {
+  // Независимые таблицы исключают общую ошибку в обеих частях сравнения.
+  const modifiers = [-5, -4, -4, -3, -3, -2, -2, -1, -1, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5];
+  const bonuses = [2, 2, 2, 2, 3, 3, 3, 3, 4, 4];
+  for (const [index, bonus] of bonuses.entries()) {
+    const level = index + 1;
+    it(`уровень ${level} — владение, компетентность и половина мастерства`, () => {
+      for (const [i, modifier] of modifiers.entries()) {
+        for (const proficiency of [null, 'PROFICIENT', 'EXPERTISE'] as const) {
+          for (const halfProficiency of [false, true]) {
+            const score = i + 1;
+            const input = {
+              abilityModifier: abilityModifier(score),
+              proficiencyBonus: proficiencyBonus(level),
+              proficiency,
+              halfProficiency,
+            };
+            const extra =
+              proficiency === 'EXPERTISE'
+                ? 2 * bonus
+                : proficiency === 'PROFICIENT'
+                  ? bonus
+                  : halfProficiency
+                    ? Math.floor(bonus / 2)
+                    : 0;
+            const actual = skillBonus(input);
+            const context = JSON.stringify({ score, proficiency, halfProficiency });
+            expect(actual, context).toBe(modifier + extra);
+            expect(passivePerception(actual), context).toBe(10 + modifier + extra);
+          }
+        }
+      }
+    });
+  }
 });
